@@ -5,6 +5,7 @@ import ClimaComms
 
 using ..VolumeMixingRatios
 import ..pow_fast
+import ..Numerics: index_size
 using ..LookUpTables
 using ..AtmosphericStates
 import ..RRTMGPGridParams

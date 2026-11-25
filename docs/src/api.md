@@ -76,6 +76,7 @@ RRTMGP.Numerics.τ_thresh
 RRTMGP.Numerics.resonance_window
 RRTMGP.Numerics.μ₀_min
 RRTMGP.Numerics.pow_fast
+RRTMGP.Numerics.index_size
 ```
 
 ## Spectrally resolved fluxes

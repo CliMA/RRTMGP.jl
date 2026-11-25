@@ -38,7 +38,12 @@
         gcol,
         igpt,
     )
-    return any(mask)
+    # Not `any(mask)`, which iterates a view with `Int` indices
+    nlay = index_size(mask, 1)
+    @inbounds for ilay in one(nlay):nlay
+        mask[ilay] && return true
+    end
+    return false
 end
 
 # Accumulate one g-point's fluxes into the broadband accumulator for one
@@ -54,17 +59,17 @@ end
     gcol,
     nlev,
     igpt,
-    first_igpt = 1,
+    first_igpt = one(igpt),
 )
     acc_up, acc_dn = flux_acc.flux_up, flux_acc.flux_dn
     up, dn = flux.flux_up, flux.flux_dn
     if igpt == first_igpt
-        @inbounds for ilev in 1:nlev
+        @inbounds for ilev in one(nlev):nlev
             acc_up[gcol, ilev] = up[gcol, ilev]
             acc_dn[gcol, ilev] = dn[gcol, ilev]
         end
     else
-        @inbounds for ilev in 1:nlev
+        @inbounds for ilev in one(nlev):nlev
             acc_up[gcol, ilev] += up[gcol, ilev]
             acc_dn[gcol, ilev] += dn[gcol, ilev]
         end
@@ -78,19 +83,19 @@ end
     gcol,
     nlev,
     igpt,
-    first_igpt = 1,
+    first_igpt = one(igpt),
 )
     acc_up, acc_dn, acc_dir =
         flux_acc.flux_up, flux_acc.flux_dn, flux_acc.flux_dn_dir
     up, dn, dir = flux.flux_up, flux.flux_dn, flux.flux_dn_dir
     if igpt == first_igpt
-        @inbounds for ilev in 1:nlev
+        @inbounds for ilev in one(nlev):nlev
             acc_up[gcol, ilev] = up[gcol, ilev]
             acc_dn[gcol, ilev] = dn[gcol, ilev]
             acc_dir[gcol, ilev] = dir[gcol, ilev]
         end
     else
-        @inbounds for ilev in 1:nlev
+        @inbounds for ilev in one(nlev):nlev
             acc_up[gcol, ilev] += up[gcol, ilev]
             acc_dn[gcol, ilev] += dn[gcol, ilev]
             acc_dir[gcol, ilev] += dir[gcol, ilev]

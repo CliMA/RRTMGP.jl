@@ -5,12 +5,15 @@
 Return the location of the left (lower) point of the interval in which `xi` is located in vector `x`, assuming uniform `Δx`.
 """
 @inline function loc_lower(xi, Δx, n, x)
-    @inbounds xi ≤ x[1] && return 1
-    @inbounds xi >= x[n] && return n - 1
+    @inbounds xi ≤ x[1] && return one(n)
+    @inbounds xi >= x[n] && return n - one(n)
     # The quotient can round UP to exactly n - 1 for xi < x[n] (Float32
     # especially), which would return n and read one past the end under
     # `@inbounds`; clamp to the last valid lower index.
-    return @inbounds min(unsafe_trunc(Int, (xi - x[1]) / Δx) + 1, n - 1)
+    return @inbounds min(
+        unsafe_trunc(typeof(n), (xi - x[1]) / Δx) + one(n),
+        n - one(n),
+    )
 end
 
 """
@@ -22,11 +25,11 @@ Return the location of the left (lower) point of the interval in which `xi` is l
     # The trip count is lane-independent, so a warp does not pay for the lane
     # whose interval is found last. Called per layer, per g-point, per aerosol
     # species.
-    n = length(x)
-    @inbounds xi ≤ x[1] && return 1
-    @inbounds xi ≥ x[n] && return n - 1
-    lo, hi = 1, n
-    @inbounds while hi - lo > 1
+    n = index_size(x, 1)
+    @inbounds xi ≤ x[1] && return one(n)
+    @inbounds xi ≥ x[n] && return n - one(n)
+    lo, hi = one(n), n
+    @inbounds while hi - lo > one(n)
         mid = (lo + hi) >>> 1
         if xi < x[mid]
             hi = mid
@@ -48,10 +51,10 @@ Perform 1D linear interpolation. This function assumes `x` to be uniformly space
     xi > x[end] && return y[end]
     # xi ∈ [x]
     @inbounds Δx = x[2] - x[1]
-    n = length(x)
+    n = index_size(x, 1)
     loc = loc_lower(xi, Δx, n, x)
     @inbounds factor = (xi - x[loc]) / Δx
-    return @inbounds (y[loc] * (FT(1) - factor) + y[loc + 1] * factor)
+    return @inbounds (y[loc] * (FT(1) - factor) + y[loc + one(loc)] * factor)
 end
 
 """
@@ -63,12 +66,13 @@ Compute the weights for linear interpolation. This works with non-uniformly spac
     xi::FT,
     x::AbstractArray{FT, 1},
 ) where {FT <: AbstractFloat}
+    n = index_size(x, 1)
     # xi ∉ [x]
-    xi < x[1] && return (1, FT(0))
-    xi > x[end] && return (length(x) - 1, FT(1))
+    xi < x[1] && return (one(n), FT(0))
+    xi > x[n] && return (n - one(n), FT(1))
     # xi ∈ [x]
     loc = loc_lower(xi, x)
-    @inbounds factor = (xi - x[loc]) / (x[loc + 1] - x[loc])
+    @inbounds factor = (xi - x[loc]) / (x[loc + one(loc)] - x[loc])
     return loc, factor
 end
 
@@ -78,9 +82,9 @@ end
         fη2::FT,
         ftemp::FT,
         coeff::FTA2D,
-        jη1::Int,
-        jη2::Int,
-        jtemp::Int,
+        jη1::Integer,
+        jη2::Integer,
+        jtemp::Integer,
     ) where {FT,FTA2D}
 
 Perform 2D linear interpolation.
@@ -98,9 +102,9 @@ Perform 2D linear interpolation.
     fη2::FT,
     ftemp::FT,
     coeff::FTA2D,
-    jη1::Int,
-    jη2::Int,
-    jtemp::Int,
+    jη1::Integer,
+    jη2::Integer,
+    jtemp::Integer,
 ) where {FT, FTA2D}
     return @inbounds (FT(1) - fη1) * (1 - ftemp) * coeff[jη1, jtemp] +
                      fη1 * (1 - ftemp) * coeff[jη1 + 1, jtemp] +
@@ -110,13 +114,13 @@ end
 
 """
     interp3d(
-        jη1::Int,
-        jη2::Int,
+        jη1::Integer,
+        jη2::Integer,
         fη1::FT,
         fη2::FT,
-        jtemp::Int,
+        jtemp::Integer,
         ftemp::FT,
-        jpresst::Int,
+        jpresst::Integer,
         fpress::FT,
         coeff::FTA3D,
         s1::FT = FT(1),
@@ -145,13 +149,13 @@ where,
 
 """
 @inline function interp3d(
-    jη1::Int,
-    jη2::Int,
+    jη1::Integer,
+    jη2::Integer,
     fη1::FT,
     fη2::FT,
-    jtemp::Int,
+    jtemp::Integer,
     ftemp::FT,
-    jpresst::Int,
+    jpresst::Integer,
     fpress::FT,
     coeff::FTA3D,
     s1::FT = FT(1),

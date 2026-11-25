@@ -3,6 +3,7 @@ import ClimaComms
 using Adapt
 import ..Parameters as RP
 import ..RRTMGPGridParams
+import ..Numerics: index_size
 
 using ..VolumeMixingRatios
 
@@ -82,7 +83,7 @@ end
 Adapt.@adapt_structure AtmosphericState
 
 # Number of layers
-@inline get_nlay(as::AtmosphericState) = size(as.layerdata, 2)
+@inline get_nlay(as::AtmosphericState) = index_size(as.layerdata, 2)
 # Number of columns
 @inline get_ncol(as::AtmosphericState) = size(as.layerdata, 3)
 # Number of layers and columns

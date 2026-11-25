@@ -17,6 +17,7 @@ import RRTMGP.Optics: compute_col_gas!
 import RRTMGP.Optics: compute_col_gas_kernel!
 import RRTMGP.Optics: compute_relative_humidity!
 import RRTMGP.Optics: compute_relative_humidity_kernel!
+import RRTMGP.Numerics: index_size
 import RRTMGP.AtmosphericStates: setup_gray_as_pr_grid!
 import RRTMGP.AtmosphericStates: setup_gray_as_pr_grid_kernel!
 import RRTMGP.AtmosphericStates: GrayAtmosphericState
@@ -51,8 +52,9 @@ import RRTMGP.RTESolver: rte_sw_2stream_solve_both_skies!
 import RRTMGP.RTESolver: sw_2stream_gpt_col_both_skies!
 # the post-optics halves, for the split grouped solves
 import RRTMGP.RTESolver: lw_2stream_gpt_col_sweeps!, sw_2stream_gpt_col_sweeps!
+import Adapt
 import CUDA
-import CUDA: threadIdx, blockIdx, blockDim, @cuda
+import CUDA: threadIdx, blockIdx, blockDim, @cuda, i32
 
 # The share of this device's memory the default g-point group count may commit.
 # Total rather than free, for the reason given where the fallback is defined.
@@ -71,6 +73,53 @@ end
 
 _configure_threadblock(nitems) =
     _configure_threadblock(_max_threads_cuda(), nitems)
+
+"""
+    Int32Array(array)
+
+Wrapper of a device array whose linear indices are computed with 32-bit integer
+arithmetic (64-bit integers take two registers and several instructions on
+GPUs), which limits it to `typemax(Int32)` elements. Bounds are only checked for
+the linear indices, by the device array.
+"""
+struct Int32Array{T, N, A <: AbstractArray{T, N}} <: AbstractArray{T, N}
+    array::A
+end
+Adapt.adapt_structure(to, a::Int32Array) = Int32Array(Adapt.adapt(to, a.array))
+Base.size(a::Int32Array) = size(a.array)
+Base.@propagate_inbounds Base.getindex(a::Int32Array, I::Integer...) =
+    a.array[linear_index(a, I)]
+Base.@propagate_inbounds Base.setindex!(a::Int32Array, v, I::Integer...) =
+    (a.array[linear_index(a, I)] = v)
+# The offset from the first element is computed in 32 bits. The 1 is added in 64
+# bits to cancel the 1 subtracted from the device array's index. Otherwise,
+# every array keeps a pointer to the element before its first.
+@inline function linear_index(a, I)
+    offset =
+        length(I) == 1 ? only(I) % Int32 - Int32(1) :
+        offset_32(size(a.array), I)
+    return Int(offset) + 1
+end
+@inline offset_32(_, ::Tuple{}) = Int32(0)
+@inline offset_32(::Tuple{}, ::Tuple{}) = Int32(0)
+# Base allows indices after the last dimension when they are 1. Each such index
+# is added as the index of a dimension of size 1.
+@inline offset_32(::Tuple{}, I) =
+    first(I) % Int32 - Int32(1) + offset_32((), Base.tail(I))
+@inline offset_32(dims, I) =
+    first(I) % Int32 - Int32(1) +
+    first(dims) % Int32 * offset_32(Base.tail(dims), Base.tail(I))
+# Sizes are read in the type of the indices, for these arrays and their views.
+@inline index_size(
+    a::Union{Int32Array, SubArray{<:Any, <:Any, <:Int32Array}},
+    d,
+) = size(a, d) % Int32
+
+struct Int32Arrays end
+Adapt.adapt_storage(::Int32Arrays, a::CUDA.CuArray) =
+    length(a) <= typemax(Int32) ? Int32Array(a) :
+    throw(ArgumentError("GPU kernels support at most 2^31 - 1 array elements"))
+int32_arrays(args) = Adapt.adapt(Int32Arrays(), args)
 
 include(joinpath("cuda", "gray_atmospheric_states.jl"))
 include(joinpath("cuda", "rte_longwave_2stream.jl"))

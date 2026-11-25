@@ -4,6 +4,11 @@ RRTMGP.jl Release Notes
 main
 ----
 
+- [#643](https://github.com/CliMA/RRTMGP.jl/pull/643) GPU kernels compute
+  array indices in 32-bit arithmetic, so the arrays passed to them can have at
+  most `2^31 - 1` elements. On an A100, the flagship AMIP benchmark's radiation
+  solves take 5% less time.
+
 v1.2.0
 ------
 

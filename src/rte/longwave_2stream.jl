@@ -237,11 +237,11 @@ end
         flux::FluxLW,
         src_lw::SL,
         bcs_lw::BCL,
-        gcol::Int,
-        igpt::Int,
-        ibnd::Int,
-        nlev::Int,
-        ncol::Int,
+        gcol::Integer,
+        igpt::Integer,
+        ibnd::Integer,
+        nlev::Integer,
+        ncol::Integer,
     ) where {SL, BCL}
 
 Two stream solver for the longwave problem.
@@ -254,14 +254,14 @@ Equations are after Shonk and Hogan 2008, doi:10.1175/2007JCLI1940.1 (SH08)
     flux::FluxLW,
     src_lw::SL,
     bcs_lw::BCL,
-    gcol::Int,
-    igpt::Int,
-    ibnd::Int,
-    nlev::Int,
-    ncol::Int,
-    wcol::Int = gcol,
+    gcol::Integer,
+    igpt::Integer,
+    ibnd::Integer,
+    nlev::Integer,
+    ncol::Integer,
+    wcol::Integer = gcol,
 ) where {SL, BCL}
-    nlay = nlev - 1
+    nlay = nlev - one(nlev)
     # setting references
     (; τ, ssa, g) = op
     (; flux_up, flux_dn) = flux
@@ -282,8 +282,8 @@ Equations are after Shonk and Hogan 2008, doi:10.1175/2007JCLI1940.1 (SH08)
     # From bottom to top of atmosphere --
     #   compute albedo and source of upward radiation
     @inbounds lev_src_bot = lev_source[wcol, 1]
-    @inbounds for ilev in 1:nlay
-        lev_src_top = lev_source[wcol, ilev + 1]
+    @inbounds for ilev in one(nlay):nlay
+        lev_src_top = lev_source[wcol, ilev + one(ilev)]
         τ_lay, ssa_lay, g_lay = τ[wcol, ilev], ssa[wcol, ilev], g[wcol, ilev]
         Rdif, Tdif, src_up, src_dn =
             lw_2stream_coeffs(τ_lay, ssa_lay, g_lay, lev_src_bot, lev_src_top)
@@ -295,7 +295,7 @@ Equations are after Shonk and Hogan 2008, doi:10.1175/2007JCLI1940.1 (SH08)
         # transmitted through the layer and reflected from layers below (Tdiff*src*albedo)
         src_ilevplus1 =
             src_up + Tdif * denom * (src_ilev + albedo_ilev * src_dn)
-        albedo[wcol, ilev + 1], src[wcol, ilev + 1] =
+        albedo[wcol, ilev + one(ilev)], src[wcol, ilev + one(ilev)] =
             albedo_ilevplus1, src_ilevplus1
         lev_src_bot = lev_src_top
         albedo_ilev, src_ilev = albedo_ilevplus1, src_ilevplus1
@@ -307,9 +307,9 @@ Equations are after Shonk and Hogan 2008, doi:10.1175/2007JCLI1940.1 (SH08)
         src[wcol, nlev]                          # scattering by the direct beam below
 
     # From the top of the atmosphere downward -- compute fluxes
-    @inbounds lev_src_top = lev_source[wcol, nlay + 1]
+    @inbounds lev_src_top = lev_source[wcol, nlev]
     ilev = nlay
-    @inbounds while ilev ≥ 1
+    @inbounds while ilev ≥ one(ilev)
         lev_src_bot, albedo_ilev, src_ilev =
             lev_source[wcol, ilev], albedo[wcol, ilev], src[wcol, ilev]
         τ_lay, ssa_lay, g_lay = τ[wcol, ilev], ssa[wcol, ilev], g[wcol, ilev]
@@ -327,7 +327,7 @@ Equations are after Shonk and Hogan 2008, doi:10.1175/2007JCLI1940.1 (SH08)
         flux_dn[wcol, ilev] = flux_dn_ilev
         flux_dn_ilevplus1 = flux_dn_ilev
         lev_src_top = lev_src_bot
-        ilev -= 1
+        ilev -= one(ilev)
     end
 end
 
@@ -409,7 +409,7 @@ function rte_lw_2stream_solve_both_skies! end
         nlev,
         ncol,
         mask_store,
-        1,
+        one(igpt),
         gcol,
     )
     return cloudy

@@ -22,6 +22,10 @@ end
     include("api_contract.jl")
 end
 
+@testset "Int32Array indexing" begin
+    include("int32_arrays.jl")
+end
+
 @testset "Grouped g-point workspace sizes" begin
     include("gpt_group_workspaces.jl")
 end
