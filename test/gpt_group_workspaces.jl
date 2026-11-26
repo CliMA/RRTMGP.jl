@@ -2,6 +2,7 @@ using Test
 import ClimaComms
 @static pkgversion(ClimaComms) >= v"0.6" && ClimaComms.@import_required_backends
 import RRTMGP
+import RRTMGP.RTE
 import RRTMGP.RTE:
     LWGptGroups, SWGptGroups, default_ngpt_groups, gpt_group_bytes
 
@@ -32,20 +33,41 @@ function workspace_bytes(x, seen = Base.IdSet{Any}())
     return total
 end
 
-# The byte bound is a device property, and CUDA reports memory unsigned, so the
-# count can come back a `UInt64` on a GPU and nowhere else -- where it no longer
-# matches the `ngpt_groups::Int` keyword it is the default for. This runs on
-# whatever device the tests are on, which is the only way to see that.
-@testset "the default group count is an Int" begin
+# The default group count depends on the device, so this runs on whatever device
+# the tests are on. A CPU gets one group. A GPU gets the smallest power of two
+# that reaches the target of wide columns, unless `MAX_NGPT_GROUPS` or the byte
+# bound stops it first. CUDA reports memory unsigned, so the count is also checked
+# to be an `Int`, the type of the `ngpt_groups` keyword it is the default for.
+# On a GPU with 12 to 192 GB of memory, each of these limits binds for some of
+# the layer and column counts.
+@testset "default group counts ($FT)" for FT in (Float32, Float64)
     context = ClimaComms.context()
-    grid_params = RRTMGP.RRTMGPGridParams(
-        Float32;
-        context,
-        domain_nlay = 80,
-        ncol = 2048,
-        isothermal_boundary_layer = false,
-    )
-    @test default_ngpt_groups(grid_params) isa Int
+    device = ClimaComms.device(context)
+    for domain_nlay in (80, 400), ncol in (1, 2048, 24576, 393216)
+        grid_params = RRTMGP.RRTMGPGridParams(
+            FT;
+            context,
+            domain_nlay,
+            ncol,
+            isothermal_boundary_layer = false,
+        )
+        (; nlay) = grid_params
+        ngroups = default_ngpt_groups(grid_params)
+        @test ngroups isa Int
+        if device isa ClimaComms.AbstractCPUDevice
+            @test ngroups == 1
+        else
+            bound = RTE._gpt_group_byte_bound(device)
+            bytes(n) = gpt_group_bytes(FT, ncol, nlay, n)
+            @test ispow2(ngroups) && ngroups <= RTE.MAX_NGPT_GROUPS
+            @test ngroups == 1 || bytes(ngroups) <= bound
+            @test ngroups == 1 ||
+                  (ngroups ÷ 2) * ncol < RTE.TARGET_GPT_GROUP_COLUMNS
+            @test ngroups * ncol >= RTE.TARGET_GPT_GROUP_COLUMNS ||
+                  ngroups == RTE.MAX_NGPT_GROUPS ||
+                  bytes(2 * ngroups) > bound
+        end
+    end
 end
 
 # The workspaces are built on the CPU whatever the test device is: `sizeof` of a
@@ -53,7 +75,7 @@ end
 @testset "grouped workspace bytes ($FT)" for FT in (Float32, Float64)
     context = ClimaComms.context(ClimaComms.CPUSingleThreaded())
     params = RRTMGP.default_parameters(FT)
-    for ngroups in (1, 2, 5), (domain_nlay, ncol) in ((10, 16), (31, 48))
+    for ngroups in (1, 2, 4), (domain_nlay, ncol) in ((10, 16), (31, 48))
         grid_params = RRTMGP.RRTMGPGridParams(
             FT;
             context,
