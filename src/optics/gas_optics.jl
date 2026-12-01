@@ -141,7 +141,7 @@ Compute interpolation fraction for the binary species parameter ``η``.
         vmr_ref[tropo, ig[2] + 1, jtemp + itemp - 1]
     col_mix1 = vmr1 + η_half * vmr2
     η = vmr1 * (FT(1) / col_mix1) # rewritten to ease register pressure
-    if col_mix1 ≤ floatmin(FT)
+    if col_mix1 ≤ floatmin(FT) # `floatmin` rather than `FT(0)` to handle subnormal case
         η = FT(0.5)
     end
     loc_η = FT(η * (n_η - 1))
