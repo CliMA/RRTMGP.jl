@@ -4,6 +4,12 @@ RRTMGP.jl Release Notes
 main
 ----
 
+v1.2.0
+------
+
+- [#650](https://github.com/CliMA/RRTMGP.jl/pull/650) `compute_interp_frac_η`
+  falls back to `η = 0.5` when `col_mix ≤ floatmin(FT)`, not only when
+  `col_mix ≤ 0`, so a subnormal `col_mix` no longer makes the fluxes `NaN`.
 - [#637](https://github.com/CliMA/RRTMGP.jl/pull/637) `TwoStreamLWRTE` and
   `TwoStreamSWRTE` can spread a column's g-point loop across `ngpt_groups`
   pieces covered by one grid, in place of the serial loop each thread ran over
