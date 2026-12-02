@@ -141,10 +141,9 @@ Compute interpolation fraction for the binary species parameter ``η``.
         vmr_ref[tropo, ig[2] + 1, jtemp + itemp - 1]
     col_mix1 = vmr1 + η_half * vmr2
     η = vmr1 * (FT(1) / col_mix1) # rewritten to ease register pressure
-    if col_mix1 ≤ FT(0)
+    if col_mix1 ≤ floatmin(FT) # `floatmin` rather than `FT(0)` to handle subnormal case
         η = FT(0.5)
     end
-    #η = col_mix1 > 0 ? vmr1 / col_mix1 : FT(0.5) # rte-rrtmgp uses col_mix1 > tiny(col_mix1)
     loc_η = FT(η * (n_η - 1))
     jη1 = min(unsafe_trunc(Int, loc_η) + 1, n_η - 1)
     # Fraction relative to the (clamped) cell, so η = 1 lands on the last table
@@ -158,10 +157,9 @@ Compute interpolation fraction for the binary species parameter ``η``.
         vmr_ref[tropo, ig[2] + 1, jtemp + itemp - 1]
     col_mix2 = vmr1 + η_half * vmr2
     η = vmr1 * (FT(1) / col_mix2) # rewritten to ease register pressure
-    if col_mix2 ≤ FT(0)
+    if col_mix2 ≤ floatmin(FT)
         η = FT(0.5)
     end
-    #η = col_mix2 > 0 ? vmr1 / col_mix2 : FT(0.5) # rte-rrtmgp uses col_mix2 > tiny(col_mix2)
     loc_η = FT(η * (n_η - 1))
     jη2 = min(unsafe_trunc(Int, loc_η) + 1, n_η - 1)
     fη2 = loc_η - (jη2 - 1) # cell-relative; continuous at η = 1 (see fη1)
