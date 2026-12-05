@@ -43,14 +43,15 @@ Rain optics are not yet wired here.
         )
     end
     @inbounds begin
-        nlay = length(τ)
+        nlay = index_size(τ, 1)
         extliq, ssaliq, asyliq = LookUpTables.getview_liqdata(lkp_cld, ibnd)
         extice, ssaice, asyice =
             LookUpTables.getview_icedata(lkp_cld, ibnd, ice_rgh)
-        _, _, nsize_liq, nsize_ice, _ = lkp_cld.dims
+        nsize_liq = LookUpTables.get_nsize_liq(lkp_cld) % typeof(ibnd)
+        nsize_ice = LookUpTables.get_nsize_ice(lkp_cld) % typeof(ibnd)
         radliq_lwr, radliq_upr, radice_lwr, radice_upr = lkp_cld.bounds
 
-        for glay in 1:nlay
+        for glay in one(nlay):nlay
             if cld_mask[glay]
                 τl, τl_ssa, _ = compute_lookup_cld_liq_props(
                     nsize_liq,
@@ -76,7 +77,8 @@ Rain optics are not yet wired here.
                 if use_snow
                     extsno, ssasno, asysno =
                         LookUpTables.getview_snodata(lkp_precip, ibnd)
-                    nsize_sno = LookUpTables.get_nsize_sno(lkp_precip)
+                    nsize_sno =
+                        LookUpTables.get_nsize_sno(lkp_precip) % typeof(ibnd)
                     radsno_lwr, radsno_upr =
                         lkp_precip.bounds[1], lkp_precip.bounds[2]
                     τs, τs_ssa, _ = compute_lookup_precip_props(
@@ -148,16 +150,17 @@ liquid and ice before delta-scaling. Rain optics are not yet wired here.
             "snow optics requested (cld_path_sno !== nothing), but no LookUpPrecip lookup table was provided",
         )
     end
-    nlay = length(τ)
+    nlay = index_size(τ, 1)
     FT = eltype(τ)
     extliq, ssaliq, asyliq = LookUpTables.getview_liqdata(lkp_cld, ibnd)
     extice, ssaice, asyice =
         LookUpTables.getview_icedata(lkp_cld, ibnd, ice_rgh)
-    @inbounds _, _, nsize_liq, nsize_ice, _ = lkp_cld.dims
+    nsize_liq = LookUpTables.get_nsize_liq(lkp_cld) % typeof(ibnd)
+    nsize_ice = LookUpTables.get_nsize_ice(lkp_cld) % typeof(ibnd)
     @inbounds radliq_lwr, radliq_upr, radice_lwr, radice_upr = lkp_cld.bounds
 
     @inbounds begin
-        for glay in 1:nlay
+        for glay in one(nlay):nlay
             if cld_mask[glay]
                 # cloud liquid + ice
                 τl, τl_ssa, τl_ssag = compute_lookup_cld_liq_props(
@@ -186,7 +189,8 @@ liquid and ice before delta-scaling. Rain optics are not yet wired here.
                 if use_snow
                     extsno, ssasno, asysno =
                         LookUpTables.getview_snodata(lkp_precip, ibnd)
-                    nsize_sno = LookUpTables.get_nsize_sno(lkp_precip)
+                    nsize_sno =
+                        LookUpTables.get_nsize_sno(lkp_precip) % typeof(ibnd)
                     radsno_lwr, radsno_upr =
                         lkp_precip.bounds[1], lkp_precip.bounds[2]
                     τs, τs_ssa, τs_ssag = compute_lookup_precip_props(
@@ -252,26 +256,29 @@ the `LookUpTable` method.
     τl, τl_ssa, τl_ssag = FT(0), FT(0), FT(0)
     # cloud liquid particles
     if cld_path_liq > eps(FT)
-        Δr_liq = (radliq_upr - radliq_lwr) / FT(nsize_liq - 1)
+        Δr_liq = (radliq_upr - radliq_lwr) / FT(nsize_liq - one(nsize_liq))
         re_liq = max(min(re_liq, radliq_upr), radliq_lwr)
-        loc = Int(
-            max(
-                min(
-                    unsafe_trunc(Int, (re_liq - radliq_lwr) / Δr_liq) + 1,
-                    nsize_liq - 1,
-                ),
-                1,
+        loc = max(
+            min(
+                unsafe_trunc(
+                    typeof(nsize_liq),
+                    (re_liq - radliq_lwr) / Δr_liq,
+                ) + one(nsize_liq),
+                nsize_liq - one(nsize_liq),
             ),
+            one(nsize_liq),
         )
-        fac = (re_liq - radliq_lwr - (loc - 1) * Δr_liq) / Δr_liq
+        fac = (re_liq - radliq_lwr - (loc - one(loc)) * Δr_liq) / Δr_liq
         fc1 = FT(1) - fac
         @inbounds begin
             τl = max(
-                (fc1 * extliq[loc] + fac * extliq[loc + 1]) * cld_path_liq,
+                (fc1 * extliq[loc] + fac * extliq[loc + one(loc)]) *
+                cld_path_liq,
                 FT(0),
             )
-            τl_ssa = (fc1 * ssaliq[loc] + fac * ssaliq[loc + 1]) * τl
-            τl_ssag = (fc1 * asyliq[loc] + fac * asyliq[loc + 1]) * τl_ssa
+            τl_ssa = (fc1 * ssaliq[loc] + fac * ssaliq[loc + one(loc)]) * τl
+            τl_ssag =
+                (fc1 * asyliq[loc] + fac * asyliq[loc + one(loc)]) * τl_ssa
         end
     end
     return (τl, τl_ssa, τl_ssag)
@@ -305,26 +312,29 @@ Compute the `TwoStream` cloud ice properties using the `LookUpTable` method.
     τi, τi_ssa, τi_ssag = FT(0), FT(0), FT(0)
     # cloud ice particles
     if cld_path_ice > eps(FT)
-        Δr_ice = (radice_upr - radice_lwr) / FT(nsize_ice - 1)
+        Δr_ice = (radice_upr - radice_lwr) / FT(nsize_ice - one(nsize_ice))
         re_ice = max(min(re_ice, radice_upr), radice_lwr)
-        loc = Int(
-            max(
-                min(
-                    unsafe_trunc(Int, (re_ice - radice_lwr) / Δr_ice) + 1,
-                    nsize_ice - 1,
-                ),
-                1,
+        loc = max(
+            min(
+                unsafe_trunc(
+                    typeof(nsize_ice),
+                    (re_ice - radice_lwr) / Δr_ice,
+                ) + one(nsize_ice),
+                nsize_ice - one(nsize_ice),
             ),
+            one(nsize_ice),
         )
-        fac = (re_ice - radice_lwr - (loc - 1) * Δr_ice) / Δr_ice
+        fac = (re_ice - radice_lwr - (loc - one(loc)) * Δr_ice) / Δr_ice
         fc1 = FT(1) - fac
         @inbounds begin
             τi = max(
-                (fc1 * extice[loc] + fac * extice[loc + 1]) * cld_path_ice,
+                (fc1 * extice[loc] + fac * extice[loc + one(loc)]) *
+                cld_path_ice,
                 FT(0),
             )
-            τi_ssa = (fc1 * ssaice[loc] + fac * ssaice[loc + 1]) * τi
-            τi_ssag = (fc1 * asyice[loc] + fac * asyice[loc + 1]) * τi_ssa
+            τi_ssa = (fc1 * ssaice[loc] + fac * ssaice[loc + one(loc)]) * τi
+            τi_ssag =
+                (fc1 * asyice[loc] + fac * asyice[loc + one(loc)]) * τi_ssa
         end
     end
     return (τi, τi_ssa, τi_ssag)
@@ -364,27 +374,28 @@ interpolation weight are computed in `O(1)` without binary search.
     τp, τp_ssa, τp_ssag = FT(0), FT(0), FT(0)
     if precip_path > eps(FT)
         log_lwr = log(rad_lwr)
-        Δlog_r = (log(rad_upr) - log_lwr) / FT(nsize - 1)
+        Δlog_r = (log(rad_upr) - log_lwr) / FT(nsize - one(nsize))
         re_clamped = max(min(re, rad_upr), rad_lwr)
         log_re = log(re_clamped)
-        loc = Int(
-            max(
-                min(
-                    unsafe_trunc(Int, (log_re - log_lwr) / Δlog_r) + 1,
-                    nsize - 1,
-                ),
-                1,
+        loc = max(
+            min(
+                unsafe_trunc(typeof(nsize), (log_re - log_lwr) / Δlog_r) +
+                one(nsize),
+                nsize - one(nsize),
             ),
+            one(nsize),
         )
-        fac = (log_re - log_lwr - (loc - 1) * Δlog_r) / Δlog_r
+        fac = (log_re - log_lwr - (loc - one(loc)) * Δlog_r) / Δlog_r
         fc1 = FT(1) - fac
         @inbounds begin
             τp = max(
-                (fc1 * ext_tbl[loc] + fac * ext_tbl[loc + 1]) * precip_path,
+                (fc1 * ext_tbl[loc] + fac * ext_tbl[loc + one(loc)]) *
+                precip_path,
                 FT(0),
             )
-            τp_ssa = (fc1 * ssa_tbl[loc] + fac * ssa_tbl[loc + 1]) * τp
-            τp_ssag = (fc1 * asy_tbl[loc] + fac * asy_tbl[loc + 1]) * τp_ssa
+            τp_ssa = (fc1 * ssa_tbl[loc] + fac * ssa_tbl[loc + one(loc)]) * τp
+            τp_ssag =
+                (fc1 * asy_tbl[loc] + fac * asy_tbl[loc + one(loc)]) * τp_ssa
         end
     end
     return (τp, τp_ssa, τp_ssag)
@@ -401,6 +412,9 @@ end
 # https://prng.di.unimi.it/splitmix64.c -- chosen for their mixing behavior,
 # with no arithmetic meaning beyond being odd. 0x9E3779B97F4A7C15 is 2^64/phi,
 # the usual golden-ratio choice.
+#
+# The word stays 64 bits wide for any integer type of the coordinates. A
+# narrower word would draw different numbers.
 @inline function _keyed_uniform(
     ::Type{FT},
     key::Unsigned,
@@ -448,7 +462,7 @@ function build_cloud_mask!(
     gcol::Integer,
     igpt::Integer,
 ) where {FT}
-    nlay = size(cld_frac, 1)
+    nlay = index_size(cld_frac, 1)
     start = _get_start(cld_frac) # first cloudy layer
 
     if start > 0
@@ -462,7 +476,7 @@ function build_cloud_mask!(
         @inbounds cld_mask[finish] =
             cld_mask_ilayplus1 =
                 random_ilayplus1 >= (FT(1) - cld_frac_ilayplus1)
-        ilay = finish - 1
+        ilay = finish - one(finish)
         while ilay ≥ start
             @inbounds cld_frac_ilay = cld_frac[ilay]
             if cld_frac_ilay > FT(0)
@@ -481,35 +495,39 @@ function build_cloud_mask!(
             @inbounds cld_mask[ilay] = cld_mask_ilay
             cld_frac_ilayplus1 = cld_frac_ilay
             cld_mask_ilayplus1 = cld_mask_ilay
-            ilay -= 1
+            ilay -= one(ilay)
         end
     else
-        map!(x -> false, cld_mask, cld_mask)
+        @inbounds for ilay in one(nlay):nlay
+            cld_mask[ilay] = false
+        end
     end
     return nothing
 end
 
 function _get_finish(cld_frac)
-    @inbounds for ilay in reverse(eachindex(cld_frac))
+    nlay = index_size(cld_frac, 1)
+    @inbounds for ilay in nlay:(-one(nlay)):one(nlay)
         cld_frac[ilay] > 0 && return ilay
     end
-    return 0
+    return zero(nlay)
 end
 
 function _get_start(cld_frac)
-    @inbounds for ilay in eachindex(cld_frac)
+    nlay = index_size(cld_frac, 1)
+    @inbounds for ilay in one(nlay):nlay
         cld_frac[ilay] > 0 && return ilay
     end
-    return 0
+    return zero(nlay)
 end
 
 function _mask_outer_non_cloudy_layers!(cld_mask, start, finish)
     if start > 0
-        for ilay in 1:(start - 1)
+        for ilay in one(start):(start - one(start))
             @inbounds cld_mask[ilay] = false
         end
-        nlay = length(cld_mask)
-        for ilay in (finish + 1):nlay
+        nlay = index_size(cld_mask, 1)
+        for ilay in (finish + one(finish)):nlay
             @inbounds cld_mask[ilay] = false
         end
     end

@@ -22,8 +22,8 @@ function compute_col_gas_kernel!(
     helmert1::FT,
     vmr_h2o::Union{AbstractArray{FT, 2}, Nothing},
     lat::Union{AbstractArray{FT, 1}, Nothing},
-    glay::Int, # global lay id
-    gcol::Int, # global col id
+    glay::Integer, # global lay id
+    gcol::Integer, # global col id
 ) where {FT <: AbstractFloat}
     helmert2 = FT(0.02586)  # second constant of Helmert formula
     m2_to_cm2 = FT(100 * 100) # m^2 to cm^2
@@ -49,8 +49,8 @@ compute_relative_humidity_kernel!(
     mwd::FT,
     t_ref::FT,
     q_lay_min::FT,
-    glay::Int,
-    gcol::Int,
+    glay::Integer,
+    gcol::Integer,
 ) where {FT}
 
 Compute the relative humidity.
@@ -63,8 +63,8 @@ function compute_relative_humidity_kernel!(
     mwd::FT,
     t_ref::FT,
     q_lay_min::FT,
-    glay::Int,
-    gcol::Int,
+    glay::Integer,
+    gcol::Integer,
 ) where {FT}
     # Convert h2o vmr to mmr
     mmr_h2o = vmr_h2o[glay, gcol] * mwd
@@ -86,7 +86,7 @@ Compute interpolation fraction for temperature.
 """
 @inline function compute_interp_frac_temp(t_ref, t_lay)
     @inbounds Δ_t_ref = t_ref[2] - t_ref[1]
-    n_t_ref = length(t_ref)
+    n_t_ref = index_size(t_ref, 1)
     @inbounds jtemp = loc_lower(t_lay, Δ_t_ref, n_t_ref, t_ref)
     @inbounds ftemp = (t_lay - t_ref[jtemp]) / Δ_t_ref
     return (jtemp, ftemp)
@@ -99,19 +99,21 @@ Compute interpolation fraction for pressure.
 """
 @inline function compute_interp_frac_press(ln_p_ref, p_lay, tropo)
     @inbounds Δ_ln_p_ref = ln_p_ref[1] - ln_p_ref[2]
-    n_p_ref = length(ln_p_ref)
+    n_p_ref = index_size(ln_p_ref, 1)
     log_p_lay = log(p_lay)
-    @inbounds jpress = Int(
+    @inbounds jpress =
         min(
             max(
-                unsafe_trunc(Int, (ln_p_ref[1] - log_p_lay) / Δ_ln_p_ref) + 1,
-                1,
+                unsafe_trunc(
+                    typeof(n_p_ref),
+                    (ln_p_ref[1] - log_p_lay) / Δ_ln_p_ref,
+                ) + one(n_p_ref),
+                one(n_p_ref),
             ),
-            n_p_ref - 1,
-        ) + 1,
-    )
-    @inbounds fpress = (ln_p_ref[jpress - 1] - log_p_lay) / Δ_ln_p_ref
-    return (jpress + tropo - 1, fpress)
+            n_p_ref - one(n_p_ref),
+        ) + one(n_p_ref)
+    @inbounds fpress = (ln_p_ref[jpress - one(jpress)] - log_p_lay) / Δ_ln_p_ref
+    return (jpress + tropo - one(tropo), fpress)
 end
 
 """
@@ -144,12 +146,12 @@ Compute interpolation fraction for the binary species parameter ``η``.
     if col_mix1 ≤ floatmin(FT) # `floatmin` rather than `FT(0)` to handle subnormal case
         η = FT(0.5)
     end
-    loc_η = FT(η * (n_η - 1))
-    jη1 = min(unsafe_trunc(Int, loc_η) + 1, n_η - 1)
+    loc_η = FT(η * (n_η - one(n_η)))
+    jη1 = min(unsafe_trunc(typeof(n_η), loc_η) + one(n_η), n_η - one(n_η))
     # Fraction relative to the (clamped) cell, so η = 1 lands on the last table
     # node (fη = 1) instead of jumping back a full cell (fη = 0). At Float32, η
     # rounds to exactly 1 far more often than at Float64.
-    fη1 = loc_η - (jη1 - 1)
+    fη1 = loc_η - (jη1 - one(jη1))
 
     itemp = 2
     @inbounds η_half =
@@ -160,9 +162,10 @@ Compute interpolation fraction for the binary species parameter ``η``.
     if col_mix2 ≤ floatmin(FT)
         η = FT(0.5)
     end
-    loc_η = FT(η * (n_η - 1))
-    jη2 = min(unsafe_trunc(Int, loc_η) + 1, n_η - 1)
-    fη2 = loc_η - (jη2 - 1) # cell-relative; continuous at η = 1 (see fη1)
+    loc_η = FT(η * (n_η - one(n_η)))
+    jη2 = min(unsafe_trunc(typeof(n_η), loc_η) + one(n_η), n_η - one(n_η))
+    # cell-relative; continuous at η = 1 (see fη1)
+    fη2 = loc_η - (jη2 - one(jη2))
 
     return ((jη1, jη2, fη1, fη2), (col_mix1, col_mix2))
 end
@@ -183,7 +186,7 @@ end
     gcol,
 )
     # upper/lower troposphere
-    tropo = p_lay > lkp.p_ref_tropo ? 1 : 2
+    tropo = p_lay > lkp.p_ref_tropo ? one(glay) : oftype(glay, 2)
     # volume mixing ratio of h2o
     vmr_h2o = get_vmr(vmr, lkp.idx_h2o, glay, gcol)
 
@@ -191,7 +194,7 @@ end
     jfpress = compute_interp_frac_press(lkp.ref_points.ln_p_ref, p_lay, tropo)
 
     @inbounds kmajor = view(lkp.kmajor, :, :, :, igpt)
-    n_η = size(kmajor, 1)
+    n_η = index_size(kmajor, 1)
 
     ig = view(lkp.key_species, 1:2, tropo, ibnd)
     @inbounds vmr1 = get_vmr(vmr, ig[1], glay, gcol)
@@ -327,10 +330,10 @@ end
         col_dry,
         p_lay::FT,
         t_lay::FT,
-        jtemp::Int,
+        jtemp::Integer,
         ftemp::FT,
-        jη1::Int,
-        jη2::Int,
+        jη1::Integer,
+        jη2::Integer,
         fη1::FT,
         fη2::FT,
         igpt,
@@ -348,10 +351,10 @@ Compute optical thickness contributions from minor gases.
     col_dry,
     p_lay::FT,
     t_lay::FT,
-    jtemp::Int,
+    jtemp::Integer,
     ftemp::FT,
-    jη1::Int,
-    jη2::Int,
+    jη1::Integer,
+    jη2::Integer,
     fη1::FT,
     fη2::FT,
     igpt,
@@ -369,7 +372,7 @@ Compute optical thickness contributions from minor gases.
             dry_fact = FT(1) / (FT(1) + vmr_h2o)
             density_fact = pa2hpa * p_lay / t_lay
 
-            for i in 0:(n - 1)
+            for i in zero(n):(n - one(n))
                 idx_gas,
                 idx_scaling_gas,
                 scales_with_density,
@@ -416,13 +419,13 @@ end
         rayleigh_coeff::AbstractArray{FT, 2},
         col_dry::FT,
         vmr_h2o::FT,
-        jtemp::Int,
+        jtemp::Integer,
         ftemp::FT,
-        jη1::Int,
-        jη2::Int,
+        jη1::Integer,
+        jη2::Integer,
         fη1::FT,
         fη2::FT,
-        igpt::Int,
+        igpt::Integer,
     ) where {FT<:AbstractFloat}
 
 Compute Rayleigh scattering optical depths for shortwave problem
@@ -431,13 +434,13 @@ Compute Rayleigh scattering optical depths for shortwave problem
     rayleigh_coeff::AbstractArray{FT, 2},
     col_dry::FT,
     vmr_h2o::FT,
-    jtemp::Int,
+    jtemp::Integer,
     ftemp::FT,
-    jη1::Int,
-    jη2::Int,
+    jη1::Integer,
+    jη2::Integer,
     fη1::FT,
     fη2::FT,
-    igpt::Int,
+    igpt::Integer,
 ) where {FT <: AbstractFloat} =
     interp2d(fη1, fη2, ftemp, rayleigh_coeff, jη1, jη2, jtemp) *
     (vmr_h2o + FT(1)) *

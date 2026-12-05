@@ -77,8 +77,8 @@ end
     # The optical depth is angle-independent, so each quadrature angle reuses it
     # and only rescales the path. Flattening (igpt, imu) into one counter makes
     # the first transport assign and every later one accumulate.
-    n_μ = angle_disc.n_gauss_angles
-    @inbounds for imu in 1:n_μ
+    n_μ = angle_disc.n_gauss_angles % typeof(igpt)
+    @inbounds for imu in one(n_μ):n_μ
         rte_lw_noscat_one_angle!(
             src_lw,
             bcs_lw,
@@ -92,7 +92,13 @@ end
             nlay,
             nlev,
         )
-        _accumulate_fluxes!(flux_lw, flux, gcol, nlev, (igpt - 1) * n_μ + imu)
+        _accumulate_fluxes!(
+            flux_lw,
+            flux,
+            gcol,
+            nlev,
+            (igpt - one(igpt)) * n_μ + imu,
+        )
     end
     return cloudy
 end
@@ -215,12 +221,12 @@ end
         op::OneScalar,
         Ds::FT,
         w_μ::FT,
-        gcol::Int,
+        gcol::Integer,
         flux::FluxLW,
-        igpt::Int,
-        ibnd::Int,
-        nlay::Int,
-        nlev::Int,
+        igpt::Integer,
+        ibnd::Integer,
+        nlay::Integer,
+        nlev::Integer,
     ) where {FT}
 
 Transport for no-scattering longwave problem.
@@ -231,12 +237,12 @@ Transport for no-scattering longwave problem.
     op::OneScalar,
     Ds::FT,
     w_μ::FT,
-    gcol::Int,
+    gcol::Integer,
     flux::FluxLW,
-    igpt::Int,
-    ibnd::Int,
-    nlay::Int,
-    nlev::Int,
+    igpt::Integer,
+    ibnd::Integer,
+    nlay::Integer,
+    nlev::Integer,
 ) where {FT}
     # setting references
     (; sfc_source) = src_lw
@@ -261,7 +267,7 @@ Transport for no-scattering longwave problem.
     # Top of domain is index nlev
     # Downward propagation
     ilev = nlay
-    @inbounds while ilev ≥ 1
+    @inbounds while ilev ≥ one(ilev)
         τ_loc = τ[gcol, ilev] * Ds
         trans = exp(-τ_loc)
         lay_src = lay_source[gcol, ilev]
@@ -275,7 +281,7 @@ Transport for no-scattering longwave problem.
             )
         intensity_dn_ilevplus1 = intensity_dn_ilev
         flux_dn[gcol, ilev] = intensity_dn_ilev * intensity_to_flux
-        ilev -= 1
+        ilev -= one(ilev)
     end
 
     # Surface reflection and emission
@@ -285,10 +291,10 @@ Transport for no-scattering longwave problem.
     @inbounds flux_up[gcol, 1] = intensity_up_ilevminus1 * intensity_to_flux
 
     # Upward propagation
-    @inbounds for ilev in 2:(nlay + 1)
-        τ_loc = τ[gcol, ilev - 1] * Ds
+    @inbounds for ilev in oftype(nlev, 2):nlev
+        τ_loc = τ[gcol, ilev - one(ilev)] * Ds
         trans = exp(-τ_loc)
-        lay_src = lay_source[gcol, ilev - 1]
+        lay_src = lay_source[gcol, ilev - one(ilev)]
         intensity_up_ilev =
             trans * intensity_up_ilevminus1 + lw_noscat_source_up(
                 lev_source[gcol, ilev],

@@ -6,8 +6,8 @@
         as::AtmosphericState{FT},
         state_cache::Union{TransposedStateCache, Nothing},
         sf::AbstractSourceLW{FT},
-        gcol::Int,
-        igpt::Int,
+        gcol::Integer,
+        igpt::Integer,
         lkp::LookUpLW{FT},
         lkp_cld::Union{LookUpCld,Nothing} = nothing,
         lkp_aero::Union{LookUpAerosolMerra, Nothing} = nothing,
@@ -23,8 +23,8 @@ GPU access) when one is provided, and from `as` directly otherwise.
     as::AtmosphericState,
     state_cache::Union{TransposedStateCache, Nothing},
     sf::SourceLWNoScat,
-    gcol::Int,
-    igpt::Int,
+    gcol::Integer,
+    igpt::Integer,
     lkp::LookUpLW,
     lkp_cld::Union{LookUpCld, Nothing} = nothing,
     lkp_aero::Union{LookUpAerosolMerra, Nothing} = nothing,
@@ -36,7 +36,7 @@ GPU access) when one is provided, and from `as` directly otherwise.
     (; lay_source, lev_source, sfc_source) = sf
     @inbounds begin
         t_sfc = as.t_sfc[gcol]
-        ibnd = lkp.band_data.major_gpt2bnd[igpt]
+        ibnd = lkp.band_data.major_gpt2bnd[igpt] % typeof(igpt)
         totplnk = view(lkp.planck.tot_planck, :, ibnd)
         col_dry_col = AtmosphericStates.col_dry_view(state_cache, as, gcol)
         p_lay_col = AtmosphericStates.p_lay_view(state_cache, as, gcol)
@@ -48,7 +48,7 @@ GPU access) when one is provided, and from `as` directly otherwise.
         lev_src_dec_prev = zero(t_sfc)
         t_lev_dec = t_lev_col[1]
 
-        for glay in 1:nlay
+        for glay in one(nlay):nlay
             col_dry, p_lay, t_lay =
                 col_dry_col[glay], p_lay_col[glay], t_lay_col[glay]
             # compute gas optics
@@ -64,7 +64,7 @@ GPU access) when one is provided, and from `as` directly otherwise.
                 gcol,
             )
             # compute longwave source terms
-            t_lev_inc = t_lev_col[glay + 1]
+            t_lev_inc = t_lev_col[glay + one(glay)]
 
             lay_source[gcol, glay] =
                 interp1d_equispaced(t_lay, t_planck, totplnk) * planckfrac
@@ -72,7 +72,7 @@ GPU access) when one is provided, and from `as` directly otherwise.
                 interp1d_equispaced(t_lev_inc, t_planck, totplnk) * planckfrac
             lev_src_dec =
                 interp1d_equispaced(t_lev_dec, t_planck, totplnk) * planckfrac
-            if glay == 1
+            if glay == one(glay)
                 sfc_source[gcol] =
                     interp1d_equispaced(t_sfc, t_planck, totplnk) * planckfrac
                 lev_source[gcol, glay] = lev_src_dec
@@ -83,7 +83,7 @@ GPU access) when one is provided, and from `as` directly otherwise.
             lev_src_inc_prev = lev_src_inc
             t_lev_dec = t_lev_inc
         end
-        lev_source[gcol, nlay + 1] = lev_src_inc_prev
+        lev_source[gcol, nlay + one(nlay)] = lev_src_inc_prev
         # Aerosol before cloud, matching solve_lw_both_skies! and
         # solve_sw_both_skies!, so both all-sky methods return the same
         # fluxes. Combining optical properties is not associative, so the
@@ -145,13 +145,13 @@ end
     as::AtmosphericState,
     state_cache::Union{TransposedStateCache, Nothing},
     sf::SourceLW2Str,
-    gcol::Int,
-    igpt::Int,
+    gcol::Integer,
+    igpt::Integer,
     lkp::LookUpLW,
     lkp_cld::Union{LookUpCld, Nothing} = nothing,
     lkp_aero::Union{LookUpAerosolMerra, Nothing} = nothing,
     lkp_precip::Union{LookUpPrecip, Nothing} = nothing,
-    wcol::Int = gcol,
+    wcol::Integer = gcol,
 )
     nlay = AtmosphericStates.get_nlay(as)
     (; vmr) = as
@@ -159,7 +159,7 @@ end
     (; lev_source, sfc_source) = sf
     @inbounds begin
         t_sfc = as.t_sfc[gcol]
-        ibnd = lkp.band_data.major_gpt2bnd[igpt]
+        ibnd = lkp.band_data.major_gpt2bnd[igpt] % typeof(igpt)
         totplnk = view(lkp.planck.tot_planck, :, ibnd)
         col_dry_col = AtmosphericStates.col_dry_view(state_cache, as, gcol)
         p_lay_col = AtmosphericStates.p_lay_view(state_cache, as, gcol)
@@ -175,7 +175,7 @@ end
 
     @inbounds begin
         t_lev_dec = t_lev_col[1]
-        for glay in 1:nlay
+        for glay in one(nlay):nlay
             col_dry, p_lay, t_lay =
                 col_dry_col[glay], p_lay_col[glay], t_lay_col[glay]
             # compute gas optics
@@ -191,13 +191,13 @@ end
                 gcol,
             )
             # compute longwave source terms
-            t_lev_inc = t_lev_col[glay + 1]
+            t_lev_inc = t_lev_col[glay + one(glay)]
 
             lev_src_inc =
                 interp1d_equispaced(t_lev_inc, t_planck, totplnk) * planckfrac
             lev_src_dec =
                 interp1d_equispaced(t_lev_dec, t_planck, totplnk) * planckfrac
-            if glay == 1
+            if glay == one(glay)
                 sfc_source[wcol] =
                     interp1d_equispaced(t_sfc, t_planck, totplnk) * planckfrac
                 lev_source[wcol, glay] = lev_src_dec
@@ -208,7 +208,7 @@ end
             lev_src_inc_prev = lev_src_inc
             t_lev_dec = t_lev_inc
         end
-        lev_source[wcol, nlay + 1] = lev_src_inc_prev
+        lev_source[wcol, nlay + one(nlay)] = lev_src_inc_prev
     end
     # Aerosol before cloud, matching solve_lw_both_skies! and
     # solve_sw_both_skies!, so both all-sky methods return the same
@@ -240,9 +240,8 @@ end
     end
     if !isnothing(lkp_cld) # clouds need TwoStream optics
         # The narrow method, indexed by the column alone, because the mask store
-        # it reads is the one sized for `gcol` and a wide `wcol` beside it would
-        # read that mask past its end. The grouped optics kernel passes no cloud
-        # lookup; the grouped sweeps add the increment with the wide mask.
+        # it reads is the one sized for `gcol`. The grouped solve passes no
+        # cloud lookup and adds the increment with its wide mask.
         add_cloud_optics_lw!(op, as, gcol, lkp_cld, ibnd, lkp_precip)
     end
     return nothing
@@ -253,8 +252,8 @@ end
         op::AbstractOpticalProps,
         as::AtmosphericState,
         state_cache::Union{TransposedStateCache, Nothing},
-        gcol::Int,
-        igpt::Int,
+        gcol::Integer,
+        igpt::Integer,
         lkp::LookUpSW,
         lkp_cld::Union{LookUpCld, Nothing} = nothing,
         lkp_aero::Union{LookUpAerosolMerra, Nothing} = nothing,
@@ -269,22 +268,22 @@ is provided, and from `as` directly otherwise.
     op::OneScalar,
     as::AtmosphericState,
     state_cache::Union{TransposedStateCache, Nothing},
-    gcol::Int,
-    igpt::Int,
+    gcol::Integer,
+    igpt::Integer,
     lkp::LookUpSW,
     ::Nothing,
 )
     nlay = AtmosphericStates.get_nlay(as)
     (; vmr) = as
     @inbounds begin
-        ibnd = lkp.band_data.major_gpt2bnd[igpt]
+        ibnd = lkp.band_data.major_gpt2bnd[igpt] % typeof(igpt)
         t_sfc = as.t_sfc[gcol]
         col_dry_col = AtmosphericStates.col_dry_view(state_cache, as, gcol)
         p_lay_col = AtmosphericStates.p_lay_view(state_cache, as, gcol)
         t_lay_col = AtmosphericStates.t_lay_view(state_cache, as, gcol)
         τ = view(op.τ, gcol, :)
     end
-    @inbounds for glay in 1:nlay
+    @inbounds for glay in one(nlay):nlay
         col_dry, p_lay, t_lay =
             col_dry_col[glay], p_lay_col[glay], t_lay_col[glay]
         # compute gas optics
@@ -307,19 +306,19 @@ end
     op::TwoStream,
     as::AtmosphericState,
     state_cache::Union{TransposedStateCache, Nothing},
-    gcol::Int,
-    igpt::Int,
+    gcol::Integer,
+    igpt::Integer,
     lkp::LookUpSW,
     lkp_cld::Union{LookUpCld, Nothing} = nothing,
     lkp_aero::Union{LookUpAerosolMerra, Nothing} = nothing,
     lkp_precip::Union{LookUpPrecip, Nothing} = nothing,
-    wcol::Int = gcol,
+    wcol::Integer = gcol,
     collect_aod::Bool = true,
 )
     nlay = AtmosphericStates.get_nlay(as)
     (; vmr) = as
     @inbounds begin
-        ibnd = lkp.band_data.major_gpt2bnd[igpt]
+        ibnd = lkp.band_data.major_gpt2bnd[igpt] % typeof(igpt)
         t_sfc = as.t_sfc[gcol]
         col_dry_col = AtmosphericStates.col_dry_view(state_cache, as, gcol)
         p_lay_col = AtmosphericStates.p_lay_view(state_cache, as, gcol)
@@ -328,7 +327,7 @@ end
         ssa = view(op.ssa, wcol, :)
         g = view(op.g, wcol, :)
     end
-    @inbounds for glay in 1:nlay
+    @inbounds for glay in one(nlay):nlay
         col_dry, p_lay, t_lay =
             col_dry_col[glay], p_lay_col[glay], t_lay_col[glay]
         # compute gas optics
@@ -349,9 +348,9 @@ end
     # fluxes. Combining optical properties is not associative, so the
     # order is observable at roundoff.
     if !isnothing(lkp_aero)
-        (; iband_550nm) = lkp_aero
+        iband_550nm = lkp_aero.iband_550nm % typeof(ibnd)
         # Zeroed and re-accumulated per g-point, so it is a read-modify-write
-        # on one per-column address: concurrent groups would interleave their
+        # on one per-column address: concurrent g-points would interleave their
         # partial sums. `collect_aod` nominates a single writer.
         aod_sw_ext =
             collect_aod ? view(as.aerosol_state.aod_sw_ext, gcol) : nothing
@@ -380,9 +379,8 @@ end
     end
     if !isnothing(lkp_cld) # clouds need TwoStream optics
         # The narrow method, indexed by the column alone, because the mask store
-        # it reads is the one sized for `gcol` and a wide `wcol` beside it would
-        # read that mask past its end. The grouped optics kernel passes no cloud
-        # lookup; the grouped sweeps add the increment with the wide mask.
+        # it reads is the one sized for `gcol`. The grouped solve passes no
+        # cloud lookup and adds the increment with its wide mask.
         add_cloud_optics_sw!(op, as, gcol, lkp_cld, ibnd, lkp_precip)
     end
     return nothing
@@ -403,9 +401,9 @@ could drift apart without anything noticing.
 @inline function add_cloud_optics_lw!(
     op::TwoStream,
     as::AtmosphericState,
-    gcol::Int,
+    gcol::Integer,
     lkp_cld::LookUpCld,
-    ibnd::Int,
+    ibnd::Integer,
     lkp_precip::Union{LookUpPrecip, Nothing} = nothing,
 )
     # The narrow column space: `op` is indexed by the column itself, and the
@@ -429,11 +427,11 @@ end
 @inline function add_cloud_optics_lw!(
     op::TwoStream,
     as::AtmosphericState,
-    gcol::Int,
+    gcol::Integer,
     lkp_cld::LookUpCld,
-    ibnd::Int,
+    ibnd::Integer,
     lkp_precip::Union{LookUpPrecip, Nothing},
-    wcol::Int,
+    wcol::Integer,
     mask_store,
 )
     cloud_state = as.cloud_state
@@ -469,9 +467,9 @@ and the longwave one does not.
 @inline function add_cloud_optics_sw!(
     op::TwoStream,
     as::AtmosphericState,
-    gcol::Int,
+    gcol::Integer,
     lkp_cld::LookUpCld,
-    ibnd::Int,
+    ibnd::Integer,
     lkp_precip::Union{LookUpPrecip, Nothing} = nothing,
 )
     # The narrow column space: `op` is indexed by the column itself, and the
@@ -495,11 +493,11 @@ end
 @inline function add_cloud_optics_sw!(
     op::TwoStream,
     as::AtmosphericState,
-    gcol::Int,
+    gcol::Integer,
     lkp_cld::LookUpCld,
-    ibnd::Int,
+    ibnd::Integer,
     lkp_precip::Union{LookUpPrecip, Nothing},
-    wcol::Int,
+    wcol::Integer,
     mask_store,
 )
     cloud_state = as.cloud_state

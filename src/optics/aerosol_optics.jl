@@ -30,10 +30,10 @@ to the existing `OneScalar` optics properties.
     FT = eltype(τ)
     @inbounds begin
         collect_aod = !isnothing(aod_ext) && (ibnd == iband_550nm)
-        nlay = length(τ)
+        nlay = index_size(τ, 1)
         collect_aod && (aod_ext[] = 0)
         collect_aod && (aod_sca[] = 0)
-        for glay in 1:nlay
+        for glay in one(nlay):nlay
             if aero_mask[glay]
                 τ_aero, τ_ssa_aero, τ_ssag_aero = compute_lookup_aerosol(
                     lkp_aero,
@@ -94,11 +94,11 @@ to the existing `TwoStream` optics properties:
 )
     @inbounds begin
         collect_aod = !isnothing(aod_ext) && (ibnd == iband_550nm)
-        nlay = length(τ)
+        nlay = index_size(τ, 1)
         FT = eltype(τ)
         collect_aod && (aod_ext[] = 0)
         collect_aod && (aod_sca[] = 0)
-        for glay in 1:nlay
+        for glay in one(nlay):nlay
             if aero_mask[glay]
                 τ_aero, τ_ssa_aero, τ_ssag_aero = compute_lookup_aerosol(
                     lkp_aero,
@@ -133,14 +133,14 @@ to the existing `TwoStream` optics properties:
 end
 
 """
-    compute_lookup_aerosol(lkp_aero, ibnd::Int, aero_mass, aero_size, rh::FT, glay) where {FT}
+    compute_lookup_aerosol(lkp_aero, ibnd::Integer, aero_mass, aero_size, rh::FT, glay) where {FT}
 
 Compute cumulative aerosol optical properties for various aerosol particles given the aerosol lookup table (`lkp_aero`),
 band number (`ibnd`), aerosol mass (`aeromass`), aerosol size (`aerosize`), and relative humidity (`rh`).
 """
 function compute_lookup_aerosol(
     lkp_aero,
-    ibnd::Int,
+    ibnd::Integer,
     aero_mass,
     aero_size,
     rh::FT,
@@ -451,10 +451,10 @@ end
 Locate merra bin number for a given aerosol size (`aerosize`).
 """
 function locate_merra_size_bin(size_bin_limits, aerosize)
-    nbins = size(size_bin_limits, 2)
-    bin = 1
+    nbins = index_size(size_bin_limits, 2)
+    bin = one(nbins)
     @inbounds begin
-        for ibin in 1:nbins
+        for ibin in one(nbins):nbins
             if size_bin_limits[1, ibin] ≤ aerosize ≤ size_bin_limits[2, ibin]
                 bin = ibin
                 break
@@ -480,12 +480,12 @@ function compute_aero_mask!(
     aeromask::AbstractArray{B, 1},
     aeromass::AbstractArray{FT, 2},
 ) where {B, FT}
-    nlay = length(aeromask)
-    naerosols = size(aeromass, 1)
+    nlay = index_size(aeromask, 1)
+    naerosols = index_size(aeromass, 1)
     @inbounds begin
-        for ilay in 1:nlay
+        for ilay in one(nlay):nlay
             mask = false
-            for iaero in 1:naerosols
+            for iaero in one(naerosols):naerosols
                 if aeromass[iaero, ilay] > zero(FT)
                     mask = true
                     break

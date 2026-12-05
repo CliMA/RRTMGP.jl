@@ -6,7 +6,7 @@
         op::AbstractOpticalProps,
         as::GrayAtmosphericState,
         sf::AbstractSourceLW,
-        gcol::Int,
+        gcol::Integer,
     )
 
 Compute optical properties for the longwave gray radiation problem.
@@ -15,7 +15,7 @@ function compute_optical_props!(
     op::OneScalar,
     as::GrayAtmosphericState,
     sf::SourceLWNoScat,
-    gcol::Int,
+    gcol::Integer,
 )
     nlay = AtmosphericStates.get_nlay(as)
     (; p_lay, p_lev, t_lay, t_lev, otp) = as
@@ -32,16 +32,16 @@ function compute_optical_props!(
         sfc_source[gcol] = sbc * (t_sfc * t_sfc * t_sfc * t_sfc) / FT(π)   # computing sfc_source
         lev_src_inc_prev = FT(0)
         lev_src_dec_prev = FT(0)
-        for glay in 1:nlay
+        for glay in one(nlay):nlay
             # compute optical thickness
-            p_lev_glayplus1 = p_lev[glay + 1, gcol]
+            p_lev_glayplus1 = p_lev[glay + one(glay), gcol]
             Δp = p_lev_glayplus1 - p_lev_glay
             p = p_lay[glay, gcol]
             τ[gcol, glay] =
                 compute_gray_optical_thickness_lw(otp, p0, Δp, p, lat)
             p_lev_glay = p_lev_glayplus1
             # compute longwave source terms
-            t_lev_inc = t_lev[glay + 1, gcol]
+            t_lev_inc = t_lev[glay + one(glay), gcol]
             t_lay_loc = t_lay[glay, gcol]
             lay_source[gcol, glay] =
                 sbc * (t_lay_loc * t_lay_loc * t_lay_loc * t_lay_loc) / FT(π)   # computing lay_source
@@ -49,7 +49,7 @@ function compute_optical_props!(
                 sbc * (t_lev_inc * t_lev_inc * t_lev_inc * t_lev_inc) / FT(π)
             lev_src_dec =
                 sbc * (t_lev_dec * t_lev_dec * t_lev_dec * t_lev_dec) / FT(π)
-            if glay == 1
+            if glay == one(glay)
                 lev_source[gcol, glay] = lev_src_dec
             else
                 lev_source[gcol, glay] = sqrt(lev_src_inc_prev * lev_src_dec)
@@ -58,7 +58,7 @@ function compute_optical_props!(
             lev_src_inc_prev = lev_src_inc
             t_lev_dec = t_lev_inc
         end
-        lev_source[gcol, nlay + 1] = lev_src_inc_prev
+        lev_source[gcol, nlay + one(nlay)] = lev_src_inc_prev
     end
     return nothing
 end
@@ -67,7 +67,7 @@ function compute_optical_props!(
     op::TwoStream,
     as::GrayAtmosphericState,
     sf::SourceLW2Str,
-    gcol::Int,
+    gcol::Integer,
 )
     nlay = AtmosphericStates.get_nlay(as)
     (; p_lay, p_lev, t_lay, t_lev, otp) = as
@@ -84,20 +84,20 @@ function compute_optical_props!(
         sfc_source[gcol] = sbc * (t_sfc * t_sfc * t_sfc * t_sfc) / FT(π)   # computing sfc_source
         lev_src_inc_prev = FT(0)
         lev_src_dec_prev = FT(0)
-        for glay in 1:nlay
-            p_lev_glayplus1 = p_lev[glay + 1, gcol]
+        for glay in one(nlay):nlay
+            p_lev_glayplus1 = p_lev[glay + one(glay), gcol]
             Δp = p_lev_glayplus1 - p_lev_glay
             p = p_lay[glay, gcol]
             τ[gcol, glay] =
                 compute_gray_optical_thickness_lw(otp, p0, Δp, p, lat)
             p_lev_glay = p_lev_glayplus1
             # compute longwave source terms
-            t_lev_inc = t_lev[glay + 1, gcol]
+            t_lev_inc = t_lev[glay + one(glay), gcol]
             lev_src_inc =
                 sbc * (t_lev_inc * t_lev_inc * t_lev_inc * t_lev_inc) / FT(π)
             lev_src_dec =
                 sbc * (t_lev_dec * t_lev_dec * t_lev_dec * t_lev_dec) / FT(π)
-            if glay == 1
+            if glay == one(glay)
                 lev_source[gcol, glay] = lev_src_dec
             else
                 lev_source[gcol, glay] = sqrt(lev_src_inc_prev * lev_src_dec)
@@ -106,11 +106,12 @@ function compute_optical_props!(
             lev_src_inc_prev = lev_src_inc
             t_lev_dec = t_lev_inc
         end
-        lev_source[gcol, nlay + 1] = lev_src_inc_prev
+        lev_source[gcol, nlay + one(nlay)] = lev_src_inc_prev
+        for glay in one(nlay):nlay
+            ssa[gcol, glay] = zero(FT)
+            g[gcol, glay] = zero(FT)
+        end
     end
-    zeroval = zero(FT)
-    map!(x -> zeroval, view(ssa, gcol, :), view(ssa, gcol, :))
-    map!(x -> zeroval, view(g, gcol, :), view(g, gcol, :))
     return nothing
 end
 
@@ -119,7 +120,7 @@ end
     compute_optical_props!(
         op::AbstractOpticalProps,
         as::GrayAtmosphericState,
-        gcol::Int,
+        gcol::Integer,
     )
 
 Compute optical properties for the shortwave gray radiation problem.
@@ -127,7 +128,7 @@ Compute optical properties for the shortwave gray radiation problem.
 function compute_optical_props!(
     op::AbstractOpticalProps,
     as::GrayAtmosphericState,
-    gcol::Int,
+    gcol::Integer,
 )
     nlay = AtmosphericStates.get_nlay(as)
     (; p_lay, p_lev, otp) = as
@@ -135,8 +136,8 @@ function compute_optical_props!(
     @inbounds lat = as.lat[gcol]
     @inbounds p0 = p_lev[1, gcol]
     @inbounds p_lev_glay = p_lev[1, gcol]
-    for glay in 1:nlay
-        @inbounds p_lev_glayplus1 = p_lev[glay + 1, gcol]
+    for glay in one(nlay):nlay
+        @inbounds p_lev_glayplus1 = p_lev[glay + one(glay), gcol]
         @inbounds Δp = p_lev_glayplus1 - p_lev_glay
         @inbounds p = p_lay[glay, gcol]
         @inbounds τ[gcol, glay] =
@@ -146,9 +147,10 @@ function compute_optical_props!(
     if op isa TwoStream
         (; ssa, g) = op
         FT = eltype(τ)
-        zeroval = zero(FT)
-        map!(x -> zeroval, view(ssa, gcol, :), view(ssa, gcol, :))
-        map!(x -> zeroval, view(g, gcol, :), view(g, gcol, :))
+        @inbounds for glay in one(nlay):nlay
+            ssa[gcol, glay] = zero(FT)
+            g[gcol, glay] = zero(FT)
+        end
     end
     return nothing
 end

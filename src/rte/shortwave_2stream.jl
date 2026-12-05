@@ -291,11 +291,11 @@ end
         bcs_sw::SwBCs,
         (; flux_up, flux_dn, flux_dn_dir)::FluxSW,
         solar_frac::FT,
-        igpt::Int,
-        n_gpt::Int,
-        ibnd::Int,
-        nlev::Int,
-        gcol::Int,
+        igpt::Integer,
+        n_gpt::Integer,
+        ibnd::Integer,
+        nlev::Integer,
+        gcol::Integer,
     ) where {FT}
 
 Two stream solver for the shortwave problem.
@@ -309,14 +309,14 @@ Equations are after Shonk and Hogan 2008, doi:10.1175/2007JCLI1940.1 (SH08)
     bcs_sw::SwBCs,
     (; flux_up, flux_dn, flux_dn_dir)::FluxSW,
     solar_frac::FT,
-    igpt::Int,
-    n_gpt::Int,
-    ibnd::Int,
-    nlev::Int,
-    gcol::Int,
-    wcol::Int = gcol,
+    igpt::Integer,
+    n_gpt::Integer,
+    ibnd::Integer,
+    nlev::Integer,
+    gcol::Integer,
+    wcol::Integer = gcol,
 ) where {FT}
-    nlay = nlev - 1
+    nlay = nlev - one(nlev)
     @inbounds begin
         toa_flux = bcs_sw.toa_flux[gcol]
         sfc_alb_direct = bcs_sw.sfc_alb_direct[ibnd, gcol]
@@ -328,7 +328,7 @@ Equations are after Shonk and Hogan 2008, doi:10.1175/2007JCLI1940.1 (SH08)
     inv_μ₀ = FT(1) / max(μ₀, Numerics.μ₀_min(FT))
     @inbounds flux_dn_dir[wcol, nlev] = flux_dn_dir_top
     τ_cum = FT(0)
-    @inbounds for ilev in nlay:-1:1
+    @inbounds for ilev in nlay:(-one(nlay)):one(nlay)
         τ_cum += τ[wcol, ilev]
         flux_dn_dir[wcol, ilev] = flux_dn_dir_top * exp(-τ_cum * inv_μ₀)
     end
@@ -344,7 +344,7 @@ Equations are after Shonk and Hogan 2008, doi:10.1175/2007JCLI1940.1 (SH08)
     # From bottom to top of atmosphere --
     #   compute albedo and source of upward radiation
     albedo_ilev, src_ilev = surface_albedo, sfc_source
-    @inbounds for ilev in 1:nlay
+    @inbounds for ilev in one(nlay):nlay
         τ_ilev, ssa_ilev, g_ilev = τ[wcol, ilev], ssa[wcol, ilev], g[wcol, ilev]
         (Rdir, Tdir, _, Rdif, Tdif) =
             sw_2stream_coeffs(τ_ilev, ssa_ilev, g_ilev, μ₀)
@@ -354,12 +354,12 @@ Equations are after Shonk and Hogan 2008, doi:10.1175/2007JCLI1940.1 (SH08)
         # Equation 11 -- source is emitted upward radiation at top of layer plus
         # radiation emitted at bottom of layer,
         # transmitted through the layer and reflected from layers below (Tdiff*src*albedo)
-        flux_dn_dir_ilevplus1 = flux_dn_dir[wcol, ilev + 1]
+        flux_dn_dir_ilevplus1 = flux_dn_dir[wcol, ilev + one(ilev)]
         src_up_ilev = Rdir * flux_dn_dir_ilevplus1
         src_dn_ilev = Tdir * flux_dn_dir_ilevplus1
         src_ilevplus1 =
             src_up_ilev + Tdif * denom * (src_ilev + albedo_ilev * src_dn_ilev)
-        albedo[wcol, ilev + 1], src[wcol, ilev + 1] =
+        albedo[wcol, ilev + one(ilev)], src[wcol, ilev + one(ilev)] =
             albedo_ilevplus1, src_ilevplus1
         albedo_ilev = albedo_ilevplus1
         src_ilev = src_ilevplus1
@@ -374,13 +374,13 @@ Equations are after Shonk and Hogan 2008, doi:10.1175/2007JCLI1940.1 (SH08)
     @inbounds flux_dn[wcol, nlev] += flux_dn_dir_top
 
     ilev = nlay
-    @inbounds while ilev ≥ 1
+    @inbounds while ilev ≥ one(ilev)
         τ_ilev, ssa_ilev, g_ilev = τ[wcol, ilev], ssa[wcol, ilev], g[wcol, ilev]
         albedo_ilev, src_ilev = albedo[wcol, ilev], src[wcol, ilev]
         (_, Tdir, _, Rdif, Tdif) =
             sw_2stream_coeffs(τ_ilev, ssa_ilev, g_ilev, μ₀)
         denom = FT(1) / (FT(1) - Rdif * albedo_ilev)  # Eq 10
-        src_dn_ilev = Tdir * flux_dn_dir[wcol, ilev + 1]
+        src_dn_ilev = Tdir * flux_dn_dir[wcol, ilev + one(ilev)]
         flux_dn_ilev =
             (Tdif * flux_dn_ilevplus1 + # Equation 13
              Rdif * src_ilev +
@@ -390,7 +390,7 @@ Equations are after Shonk and Hogan 2008, doi:10.1175/2007JCLI1940.1 (SH08)
             src_ilev
         flux_dn[wcol, ilev] = flux_dn_ilev + flux_dn_dir[wcol, ilev]
         flux_dn_ilevplus1 = flux_dn_ilev
-        ilev -= 1
+        ilev -= one(ilev)
     end
     return nothing
 end
@@ -424,19 +424,7 @@ function rte_sw_2stream_solve_both_skies! end
     n_gpt,
     nlev,
 )
-    # One column per thread, so the column's own index is the wide one, the
-    # g-point loop runs from the first and this thread collects the aerosol
-    # optical depth. `sw_2stream_gpt_col_sweeps!` is where those come apart.
-    mask_store =
-        as.cloud_state isa CloudState ? as.cloud_state.mask_sw : nothing
-    cloudy = _build_cloud_mask!(
-        as.cloud_state,
-        Val(:mask_sw),
-        gcol,
-        igpt,
-        mask_store,
-        gcol,
-    )
+    cloudy = _build_cloud_mask!(as.cloud_state, Val(:mask_sw), gcol, igpt)
     # Gas and aerosol only: the clear sky, and the half both skies share
     compute_optical_props!(
         op,
@@ -447,60 +435,7 @@ function rte_sw_2stream_solve_both_skies! end
         lookup_sw,
         nothing,
         lookup_sw_aero,
-        nothing,
-        gcol,
-        true,
     )
-    sw_2stream_gpt_col_sweeps!(
-        igpt,
-        gcol,
-        flux,
-        flux_sw,
-        flux_sw_clear,
-        band_flux,
-        op,
-        bcs_sw,
-        src_sw,
-        as,
-        lookup_sw,
-        lookup_sw_cld,
-        lookup_sw_precip,
-        μ₀,
-        ibnd,
-        n_gpt,
-        nlev,
-        mask_store,
-        1,
-        gcol,
-    )
-    return cloudy
-end
-
-# Everything the body above does once the gas and aerosol optics are in `op`.
-# See `lw_2stream_gpt_col_sweeps!`; `_grouped_rounds!` in ext/cuda builds a
-# kernel from this half alone.
-@inline function sw_2stream_gpt_col_sweeps!(
-    igpt,
-    gcol,
-    flux,
-    flux_sw,
-    flux_sw_clear,
-    band_flux,
-    op,
-    bcs_sw,
-    src_sw,
-    as,
-    lookup_sw,
-    lookup_sw_cld,
-    lookup_sw_precip,
-    μ₀,
-    ibnd,
-    n_gpt,
-    nlev,
-    mask_store,
-    first_igpt,
-    wcol,
-)
     if μ₀ > 0
         @inbounds solar_frac = lookup_sw.solar_src_scaled[igpt]
         rte_sw_2stream!(
@@ -514,13 +449,10 @@ end
             ibnd,
             nlev,
             gcol,
-            wcol,
         )
-        _accumulate_fluxes!(flux_sw_clear, flux, wcol, nlev, igpt, first_igpt)
+        _accumulate_fluxes!(flux_sw_clear, flux, gcol, nlev, igpt)
     end
-    # Add the cloud increment to the same optics and sweep again. A dark column
-    # skips it: every reader of `op` is behind the same test, and in the grouped
-    # solve the optics kernel leaves `op` unfilled for such a thread.
+    # Add the cloud increment to the same optics and sweep again
     if μ₀ > 0 && !isnothing(lookup_sw_cld)
         add_cloud_optics_sw!(
             op,
@@ -529,8 +461,6 @@ end
             lookup_sw_cld,
             ibnd,
             lookup_sw_precip,
-            wcol,
-            mask_store,
         )
     end
     if μ₀ > 0
@@ -546,9 +476,8 @@ end
             ibnd,
             nlev,
             gcol,
-            wcol,
         )
-        _accumulate_fluxes!(flux_sw, flux, wcol, nlev, igpt, first_igpt)
+        _accumulate_fluxes!(flux_sw, flux, gcol, nlev, igpt)
         accumulate_band_flux!(
             band_flux,
             flux.flux_up,
@@ -558,7 +487,7 @@ end
             nlev,
         )
     end
-    return nothing
+    return cloudy
 end
 
 """

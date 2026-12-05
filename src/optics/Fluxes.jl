@@ -3,6 +3,7 @@ module Fluxes
 using Adapt
 using ClimaComms
 import ..RRTMGPGridParams
+import ..Numerics: index_size
 
 export AbstractFlux,
     FluxLW,
@@ -207,7 +208,7 @@ end
     nlev,
 )
     bu, bd = band.flux_up, band.flux_dn
-    @inbounds for ilev in 1:nlev
+    @inbounds for ilev in one(nlev):nlev
         bu[ilev, gcol, ibnd] += flux_up[gcol, ilev]
         bd[ilev, gcol, ibnd] += flux_dn[gcol, ilev]
     end
@@ -225,7 +226,7 @@ Compute the net flux for column `gcol` across `nlev` levels:
 @inline function compute_net_flux!(flux::AbstractFlux, gcol, nlev)
     (; flux_up, flux_dn, flux_net) = flux
     @inbounds begin
-        for ilev in 1:nlev
+        for ilev in one(nlev):nlev
             flux_net[gcol, ilev] = flux_up[gcol, ilev] - flux_dn[gcol, ilev]
         end
     end
@@ -233,21 +234,21 @@ Compute the net flux for column `gcol` across `nlev` levels:
 end
 
 @inline compute_net_flux!(flux::AbstractFlux, gcol) =
-    compute_net_flux!(flux, gcol, size(flux.flux_up, 2))
+    compute_net_flux!(flux, gcol, index_size(flux.flux_up, 2))
 
 """
-    set_flux_to_zero!(flux::FluxLW{FT}, gcol::Int, nlev::Int) where {FT<:AbstractFloat}
-    set_flux_to_zero!(flux::FluxLW{FT}, gcol::Int) where {FT<:AbstractFloat}
+    set_flux_to_zero!(flux::FluxLW{FT}, gcol::Integer, nlev::Integer) where {FT<:AbstractFloat}
+    set_flux_to_zero!(flux::FluxLW{FT}, gcol::Integer) where {FT<:AbstractFloat}
 
 Set longwave flux for column `gcol` to zero across `nlev` levels.
 """
 @inline function set_flux_to_zero!(
     flux::FluxLW{FT},
-    gcol::Int,
-    nlev::Int,
+    gcol::Integer,
+    nlev::Integer,
 ) where {FT <: AbstractFloat}
     (; flux_up, flux_dn, flux_net) = flux
-    @inbounds for ilev in 1:nlev
+    @inbounds for ilev in one(nlev):nlev
         flux_up[gcol, ilev] = FT(0)
         flux_dn[gcol, ilev] = FT(0)
         flux_net[gcol, ilev] = FT(0)
@@ -255,22 +256,22 @@ Set longwave flux for column `gcol` to zero across `nlev` levels.
     return nothing
 end
 
-@inline set_flux_to_zero!(flux::FluxLW, gcol::Int) =
-    set_flux_to_zero!(flux, gcol, size(flux.flux_up, 2))
+@inline set_flux_to_zero!(flux::FluxLW, gcol::Integer) =
+    set_flux_to_zero!(flux, gcol, index_size(flux.flux_up, 2))
 
 """
-    set_flux_to_zero!(flux::FluxSW{FT}, gcol::Int, nlev::Int) where {FT<:AbstractFloat}
-    set_flux_to_zero!(flux::FluxSW{FT}, gcol::Int) where {FT<:AbstractFloat}
+    set_flux_to_zero!(flux::FluxSW{FT}, gcol::Integer, nlev::Integer) where {FT<:AbstractFloat}
+    set_flux_to_zero!(flux::FluxSW{FT}, gcol::Integer) where {FT<:AbstractFloat}
 
 Set shortwave flux for column `gcol` to zero across `nlev` levels.
 """
 @inline function set_flux_to_zero!(
     flux::FluxSW{FT},
-    gcol::Int,
-    nlev::Int,
+    gcol::Integer,
+    nlev::Integer,
 ) where {FT <: AbstractFloat}
     (; flux_up, flux_dn, flux_net, flux_dn_dir) = flux
-    @inbounds for ilev in 1:nlev
+    @inbounds for ilev in one(nlev):nlev
         flux_up[gcol, ilev] = FT(0)
         flux_dn[gcol, ilev] = FT(0)
         flux_net[gcol, ilev] = FT(0)
@@ -279,8 +280,8 @@ Set shortwave flux for column `gcol` to zero across `nlev` levels.
     return nothing
 end
 
-@inline set_flux_to_zero!(flux::FluxSW, gcol::Int) =
-    set_flux_to_zero!(flux, gcol, size(flux.flux_up, 2))
+@inline set_flux_to_zero!(flux::FluxSW, gcol::Integer) =
+    set_flux_to_zero!(flux, gcol, index_size(flux.flux_up, 2))
 
 """
     apply_metric_scaling!(flux::Union{FluxLW, FluxSW}, metric_scaling)

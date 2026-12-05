@@ -4,6 +4,7 @@ import ClimaComms
 using Adapt
 
 import ..Numerics
+import ..Numerics: index_size
 using ..AngularDiscretizations
 using ..VolumeMixingRatios
 using ..AtmosphericStates
