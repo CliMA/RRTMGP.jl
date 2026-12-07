@@ -3,12 +3,11 @@
 #####
 ##### The other high-resolution benchmarks here time `solve_lw!` and `solve_sw!`
 ##### directly, on a column count that already fills the device. ClimaAtmos does
-##### not call them that way: it builds one `RRTMGPSolver` and calls
-##### `update_fluxes!`, which solves both bands, samples the cloud optics and
-##### carries the clear-sky diagnostics -- and the solver's own keyword defaults
-##### are reached only through that constructor, so a benchmark that bypasses it
-##### cannot see them. This times `update_fluxes!` at the grid and the flags
-##### ClimaAtmos's AMIP benchmark configuration runs.
+##### not call them that way: it builds one `RRTMGPSolver` and drives it through
+##### the Layer-2 API, and the solver's own keyword defaults are reached only
+##### through that constructor, so a benchmark that bypasses it cannot see them.
+##### This times the sequence ClimaAtmos's `solve_fluxes!` runs, on a solver
+##### built with the grid and flags of ClimaAtmos's AMIP benchmark configuration.
 #####
 
 # `_resample_benchmark_as`, the lookup readers and the state setup, with the
@@ -25,21 +24,99 @@ end
 amip_ncol(; helems = 16, nq = 4) = Int(helems * helems * 6 * nq * nq)
 const amip_domain_nlay = 79
 
+# ClimaParams' `planet_radius`, which ClimaAtmos reads off the sphere.
+const amip_planet_radius = 6.371e6
+
+# ClimaAtmos's `cloud_optical_depth_factor` for an overcast grid-mean cloud:
+# relative variance (1 + 0.072)(1 + 0.25) - 1 = 0.34 (the truncated-Gaussian
+# value at cf -> 1 and the default `cloud_condensate_relative_variance_floor`),
+# so ν = 1 / 0.34 and χ = exp(ψ(ν) - ln ν) ≈ 0.836.
+const amip_sw_cloud_optical_depth_factor = 0.84
+
+"""
+    amip_heights(as, domain_nlay, param_set)
+
+Return host `(center_z, face_z)` [m] for the first column of `as`, integrated
+hypsometrically from its layer pressures and temperatures with the surface at
+zero. Layers duplicated by upsampling are spread by one meter, so the heights
+increase strictly and `BestFit` never divides by a zero thickness.
+"""
+function amip_heights(as, domain_nlay, param_set)
+    layerdata = Array(as.layerdata) # (col_dry, p_lay, t_lay, rel_hum)
+    p_lay = Float64.(layerdata[2, :, 1])
+    t_lay = Float64.(layerdata[3, :, 1])
+    p_sfc = Float64(Array(as.p_lev)[1, 1])
+    H = Float64(
+        RRTMGP.Parameters.R_d(param_set) / RRTMGP.Parameters.grav(param_set),
+    )
+    z_lay = zeros(domain_nlay)
+    z_lay[1] = max(H * t_lay[1] * log(p_sfc / p_lay[1]), 1.0)
+    for k in 2:domain_nlay
+        T̄ = (t_lay[k - 1] + t_lay[k]) / 2
+        z_lay[k] = z_lay[k - 1] + max(H * T̄ * log(p_lay[k - 1] / p_lay[k]), 1.0)
+    end
+    z_lev = zeros(domain_nlay + 1)
+    z_lev[2:domain_nlay] .= (z_lay[1:(end - 1)] .+ z_lay[2:end]) ./ 2
+    z_lev[end] = 2 * z_lay[end] - z_lev[end - 1]
+    return z_lay, z_lev
+end
+
+"""
+    amip_solve_fluxes!(solver, key, χ)
+
+Run the sequence ClimaAtmos's `solve_fluxes!` runs when the shortwave sees
+inhomogeneity-scaled clouds: prepare the atmosphere, solve the longwave, scale
+the in-cloud water paths by `χ` in place, solve the shortwave with the same
+McICA key, and combine the net fluxes.
+"""
+function amip_solve_fluxes!(solver, key, χ)
+    RRTMGP.check_values[] && RRTMGP.validate_inputs(solver)
+    RRTMGP.prepare_atmosphere!(solver)
+    RRTMGP.update_lw_fluxes!(solver, key)
+    lwp = RRTMGP.cloud_liquid_water_path(solver)
+    iwp = RRTMGP.cloud_ice_water_path(solver)
+    lwp .*= χ
+    iwp .*= χ
+    RRTMGP.update_sw_fluxes!(solver)
+    RRTMGP.update_net_fluxes!(solver)
+    return nothing
+end
+
+# The χ scaling mutates the solver's paths, so each sample starts from these.
+function restore_cloud_paths!(solver, lwp0, iwp0)
+    RRTMGP.cloud_liquid_water_path(solver) .= lwp0
+    RRTMGP.cloud_ice_water_path(solver) .= iwp0
+    return nothing
+end
+
 """
     benchmark_amip_solver(context, FT; ncol, domain_nlay, cldfrac)
 
-Time one `update_fluxes!` on an `RRTMGPSolver` built the way ClimaAtmos builds
-it for AMIP, returning the `BenchmarkTools` trial.
+Time one `amip_solve_fluxes!` on an `RRTMGPSolver` built the way ClimaAtmos
+builds it for AMIP, returning the `BenchmarkTools` trial.
 
-Everything here is a configuration ClimaAtmos sets: `rad: "allskywithclear"` is
-`AllSkyRadiationWithClearSkyDiagnostics`, `aerosol_radiation: true` is its first
-flag, two-stream optics in both bands, and the isothermal layer that makes
-`z_elem: 79` into the 80 layers the solve works over.
+These match ClimaAtmos: `rad: "allskywithclear"` is
+`AllSkyRadiationWithClearSkyDiagnostics` with `aerosol_radiation: true`,
+two-stream optics in both bands, the isothermal layer that makes `z_elem: 79`
+into 80 layers, `BestFit` level interpolation from `center_z`/`face_z`, the
+deep-atmosphere inverse scaling, and the split solve that
+`cloud_inhomogeneity_in_sw_radiation: true` (the default) selects under
+`cloud_model: quadrature`. Half the columns are dark, as at any instant on a
+sphere, so the shortwave skips them.
 
-The state comes from the all-sky-with-aerosols test file, resampled to the
-grid's layer count and repeated across columns, so it is this grid's shape
-rather than this grid's weather. Cost is what is being measured, and cloud
-fraction is held at one so every column sweeps its cloudy increment.
+What differs from AMIP:
+  - The state is the all-sky-with-aerosols test profile, resampled to 80 layers
+    and repeated across columns, so it is this grid's shape and not its weather.
+    Upsampling duplicates some layers, and the heights are hypsometric from that
+    profile rather than ClimaAtmos's stretched 60 km grid over topography.
+  - Clouds are synthetic: cloud fraction one between 100 and 900 hPa in two
+    thirds of the columns, so every cloudy layer is cloudy at every g-point.
+    The McICA draws are still computed but the mask does not depend on them.
+  - χ is one constant (`amip_sw_cloud_optical_depth_factor`) rather than a
+    per-cell field from the cloud closure; only its cost matters here.
+  - Night is one contiguous block of columns, with a single day/night boundary.
+  - Restoring the unscaled paths between samples is not timed; ClimaAtmos
+    rewrites them every call in `update_cloud_properties!`, outside RRTMGP.
 """
 function benchmark_amip_solver(
     context,
@@ -52,6 +129,7 @@ function benchmark_amip_solver(
         (; grav = 9.80665, molmass_dryair = 0.028964, molmass_water = 0.018016)
     param_set = RRTMGPParameters(FT, overrides)
     device = ClimaComms.device(context)
+    DA = ClimaComms.array_type(device)
 
     radiation_method = RRTMGP.AllSkyRadiationWithClearSkyDiagnostics(
         true, # aerosol_radiation
@@ -89,6 +167,22 @@ function benchmark_amip_solver(
     close(ds_in)
     as = _resample_benchmark_as(context, as, grid_params.nlay, FT)
 
+    # Dark half, contiguous: neighboring columns share a warp in the shortwave
+    # kernel, and ClimaAtmos orders columns by element.
+    @views cos_zenith[1:(ncol ÷ 2)] .= FT(0)
+
+    # Only the physical rows are seeded, as in ClimaAtmos; the constructor
+    # fills the isothermal layer's row from the one below.
+    z_lay, z_lev = amip_heights(as, domain_nlay, param_set)
+    center_z = DA{FT}(undef, grid_params.nlay, ncol)
+    face_z = DA{FT}(undef, grid_params.nlay + 1, ncol)
+    deep_atmosphere_inverse_scaling = similar(face_z)
+    @views center_z[1:domain_nlay, :] .= DA{FT}(z_lay)
+    @views face_z[1:(domain_nlay + 1), :] .= DA{FT}(z_lev)
+    R = FT(amip_planet_radius)
+    @views deep_atmosphere_inverse_scaling[1:(domain_nlay + 1), :] .=
+        inv.(((face_z[1:(domain_nlay + 1), :] .+ R) ./ R) .^ 2)
+
     inc_flux = nothing
     inc_flux_diffuse = nothing
     bcs_lw = BCs.LwBCs(sfc_emis, inc_flux)
@@ -108,17 +202,43 @@ function benchmark_amip_solver(
         as;
         op_lw = Optics.TwoStream(grid_params),
         op_sw = Optics.TwoStream(grid_params),
+        center_z,
+        face_z,
+        interpolation = RRTMGP.BestFit(),
+        bottom_extrapolation = RRTMGP.SameAsInterpolation(),
+        deep_atmosphere_inverse_scaling,
         lookups,
     )
 
-    # One seed for every sample, so the McICA draw is fixed and what varies
+    lwp0 = similar(RRTMGP.cloud_liquid_water_path(solver))
+    iwp0 = similar(RRTMGP.cloud_ice_water_path(solver))
+    lwp0 .= RRTMGP.cloud_liquid_water_path(solver)
+    iwp0 .= RRTMGP.cloud_ice_water_path(solver)
+    # Per cell, as in ClimaAtmos, so the scaling reads a field.
+    χ = similar(lwp0)
+    fill!(χ, FT(amip_sw_cloud_optical_depth_factor))
+
+    # One key for every sample, so the McICA draw is fixed and what varies
     # between samples is the machine rather than the cloud field.
-    seed = UInt32(42)
-    RRTMGP.update_fluxes!(solver, seed) # warm up / compile
+    key = UInt32(42)
+    amip_solve_fluxes!(solver, key, χ) # warm up / compile
+    restore_cloud_paths!(solver, lwp0, iwp0)
+    # `evals = 1` so the untimed restore in `setup` precedes every solve.
     return if device isa ClimaComms.CUDADevice
-        @benchmark CUDA.@sync RRTMGP.update_fluxes!($solver, $seed)
+        @benchmark(
+            CUDA.@sync(amip_solve_fluxes!($solver, $key, $χ)),
+            setup = (
+                restore_cloud_paths!($solver, $lwp0, $iwp0);
+                CUDA.synchronize()
+            ),
+            evals = 1,
+        )
     else
-        @benchmark RRTMGP.update_fluxes!($solver, $seed)
+        @benchmark(
+            amip_solve_fluxes!($solver, $key, $χ),
+            setup = restore_cloud_paths!($solver, $lwp0, $iwp0),
+            evals = 1,
+        )
     end
 end
 
@@ -127,6 +247,6 @@ if abspath(PROGRAM_FILE) == @__FILE__
     ClimaComms.init(context)
     for FT in (Float32, Float64)
         trial = benchmark_amip_solver(context, FT)
-        println("amip update_fluxes! ($FT): ", minimum(trial))
+        println("amip solve_fluxes ($FT): ", minimum(trial))
     end
 end

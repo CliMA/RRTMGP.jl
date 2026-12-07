@@ -4,10 +4,11 @@ GPU benchmark ratchet for the solver kernels.
 Measures the minimum wall time of two things in both precisions, and compares
 each against a recorded per-GPU baseline: `solve_lw!`/`solve_sw!` at high
 resolution for the three production configurations (clear sky, all sky, all sky
-with aerosols; two-stream longwave and shortwave), and one `update_fluxes!` on
-an `RRTMGPSolver` at the grid and flags ClimaAtmos's AMIP benchmark runs. The
-second is the call a coupled model makes, and it is the only one that reaches
-the solver constructor's own defaults:
+with aerosols; two-stream longwave and shortwave), and one radiation update on
+an `RRTMGPSolver`, called the way ClimaAtmos's `solve_fluxes!` calls it, at the
+grid and flags ClimaAtmos's AMIP benchmark runs. The second is the call a
+coupled model makes, and it is the only one that reaches the solver
+constructor's own defaults:
 
     perf/benchmark_baselines/<device_key>.txt
 
@@ -62,7 +63,7 @@ include(joinpath(test_dir, "amip_solver_gpu_benchmark.jl"))
 
 # Each `run` returns its BenchmarkTools trials named, and the name goes into the
 # baseline key: the high-resolution cases time a band each, and the AMIP case
-# times one call that does both bands at once.
+# times one radiation update that does both bands at once.
 two_bands(f) = function (FT)
     trial_lw, trial_sw = f(FT)
     return (; lw = trial_lw, sw = trial_sw)
@@ -114,7 +115,7 @@ cases = [
         # The one case that goes through the public constructor, so the one that
         # measures what a coupled model's defaults choose.
         key = "amip",
-        run = FT -> (; update_fluxes = benchmark_amip_solver(context, FT)),
+        run = FT -> (; solve_fluxes = benchmark_amip_solver(context, FT)),
     ),
 ]
 
@@ -125,8 +126,9 @@ baseline_path(key) =
     joinpath(@__DIR__, "benchmark_baselines", string(key, ".txt"))
 
 # Baseline file format: comment lines start with '#'; data lines are two
-# whitespace-separated tokens, "<case>_<lw|sw>_<FT> <minimum_ns>". The key is a
-# single token (no embedded spaces) so the round-trip is unambiguous.
+# whitespace-separated tokens, "<case>_<name>_<FT> <minimum_ns>", where <name> is
+# a trial name from the case's `run` (`lw`/`sw`, or `solve_fluxes` for AMIP).
+# The key is a single token (no embedded spaces) so the round-trip is unambiguous.
 function read_baseline(path)
     baseline = Dict{String, Float64}()
     isfile(path) || return nothing
