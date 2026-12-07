@@ -46,12 +46,12 @@ Adapt.@adapt_structure LookUpMinor
 @inline get_n_min_absrb(lkp::LookUpMinor) = size(lkp.gasdata, 2)
 # number of minor contributors in the lower/upper atmosphere
 @inline get_n_contrib(lkp::LookUpMinor) = size(lkp.kminor, 3)
-# get bounds for each g-point
+# get bounds for each g-point, in the type of `igpt`
 @inline getbounds(lkp::LookUpMinor, ibnd, igpt) = @inbounds (
     lkp.bnd_st[ibnd],
     lkp.gpt_st[igpt],
-    lkp.gpt_st[igpt + 1] - lkp.gpt_st[igpt],
-)
+    lkp.gpt_st[igpt + one(igpt)] - lkp.gpt_st[igpt],
+) .% typeof(igpt)
 # returns minor gas index, scaling gas index, minor gas scales with density and minor gas scales by complement at the given `idx`.
 @inline get_minor_gas_data(lkp::LookUpMinor, idx) =
     @inbounds view(lkp.gasdata, :, idx)
@@ -259,28 +259,28 @@ Adapt.@adapt_structure LookUpCld
 @inline get_pair(lkp::LookUpCld) = @inbounds lkp.dims[5]
 
 @inline function getview_liqdata(lkp::LookUpCld, ibnd)
-    n = get_nsize_liq(lkp)
+    n = get_nsize_liq(lkp) % typeof(ibnd)
     liqdata = lkp.liqdata
     return @inbounds (
         # LUT liquid extinction coefficient (`nsize_liq, nbnd`) m²/g
-        view(liqdata, 1:n, ibnd),
+        view(liqdata, one(n):n, ibnd),
         # LUT liquid single scattering albedo (`nsize_liq, nbnd`)
-        view(liqdata, (n + 1):(n * 2), ibnd),
+        view(liqdata, (n + one(n)):(n + n), ibnd),
         # LUT liquid asymmetry parameter (`nsize_liq, nbnd`)
-        view(liqdata, (n * 2 + 1):(n * 3), ibnd),
+        view(liqdata, (n + n + one(n)):(n + n + n), ibnd),
     )
 end
 
 @inline function getview_icedata(lkp::LookUpCld, ibnd, ice_rgh)
-    n = get_nsize_ice(lkp)
+    n = get_nsize_ice(lkp) % typeof(ibnd)
     icedata = lkp.icedata
     return @inbounds (
         # LUT ice extinction coefficient (`nsize_ice, nband, nrghice`) m²/g
-        view(icedata, 1:n, ibnd, ice_rgh),
+        view(icedata, one(n):n, ibnd, ice_rgh),
         # LUT ice single scattering albedo (`nsize_ice, nband, nrghice`)
-        view(icedata, (n + 1):(n * 2), ibnd, ice_rgh),
+        view(icedata, (n + one(n)):(n + n), ibnd, ice_rgh),
         # LUT ice asymmetry parameter (`nsize_ice, nband, nrghice`)
-        view(icedata, (n * 2 + 1):(n * 3), ibnd, ice_rgh),
+        view(icedata, (n + n + one(n)):(n + n + n), ibnd, ice_rgh),
     )
 end
 
@@ -325,15 +325,15 @@ Adapt.@adapt_structure LookUpPrecip
 @inline get_pair(lkp::LookUpPrecip) = @inbounds lkp.dims[4]
 
 @inline function getview_snodata(lkp::LookUpPrecip, ibnd)
-    n = get_nsize_sno(lkp)
+    n = get_nsize_sno(lkp) % typeof(ibnd)
     snodata = lkp.snodata
     return @inbounds (
         # LUT snow extinction coefficient (`nsize_sno, nband`) m²/g
-        view(snodata, 1:n, ibnd),
+        view(snodata, one(n):n, ibnd),
         # LUT snow single scattering albedo (`nsize_sno, nband`)
-        view(snodata, (n + 1):(n * 2), ibnd),
+        view(snodata, (n + one(n)):(n + n), ibnd),
         # LUT snow asymmetry parameter (`nsize_sno, nband`)
-        view(snodata, (n * 2 + 1):(n * 3), ibnd),
+        view(snodata, (n + n + one(n)):(n + n + n), ibnd),
     )
 end
 

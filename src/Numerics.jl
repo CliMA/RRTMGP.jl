@@ -71,4 +71,14 @@ often.
 """
 @inline pow_fast(x, y) = exp(y * log(x))
 
+"""
+    index_size(a, d)
+
+`size(a, d)` in the integer type of the indices of `a`. That is `Int`, except
+for the arrays of the GPU kernels, whose indices are `Int32` (see the CUDA
+extension). Device functions read sizes through this, so that their loops and
+indices stay in the integer type of the kernel.
+"""
+@inline index_size(a, d) = size(a, d)
+
 end # module

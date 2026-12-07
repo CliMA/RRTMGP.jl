@@ -116,7 +116,7 @@ struct GrayAtmosphericState{
 end
 Adapt.@adapt_structure GrayAtmosphericState
 # Number of layers
-@inline get_nlay(as::GrayAtmosphericState) = size(as.p_lay, 1)
+@inline get_nlay(as::GrayAtmosphericState) = index_size(as.p_lay, 1)
 # Number of columns
 @inline get_ncol(as::GrayAtmosphericState) = size(as.p_lay, 2)
 # Number of layers and columns
@@ -260,8 +260,8 @@ function setup_gray_as_pr_grid_kernel!(
     τ₀::FT,
     r_d::FT,
     grav_::FT,
-    nlay::Int,
-    gcol::Int,
+    nlay::Integer,
+    gcol::Integer,
 ) where {
     FT <: AbstractFloat,
     FTA1D <: AbstractArray{FT, 1},
@@ -276,23 +276,24 @@ function setup_gray_as_pr_grid_kernel!(
     t_lev[1, gcol] = tt * (FT(1) + d0[gcol] * (p_lev[1, gcol] / p0)^α)^FT(0.25)
     z_lev[1, gcol] = FT(0)
 
-    @inbounds for ilay in 1:nlay
+    @inbounds for ilay in one(nlay):nlay
         #                if step == "linear"
-        p_lev[ilay + 1, gcol] = p_lev[ilay, gcol] - Δp
+        p_lev[ilay + one(ilay), gcol] = p_lev[ilay, gcol] - Δp
         #                else
         #                    p_lev[ilay+1, gcol] = p_lev[ilay, gcol] * exp(-efac)
         #                end
         p_lay[ilay, gcol] =
-            (p_lev[ilay, gcol] + p_lev[ilay + 1, gcol]) * FT(0.5)
+            (p_lev[ilay, gcol] + p_lev[ilay + one(ilay), gcol]) * FT(0.5)
 
-        t_lev[ilay + 1, gcol] =
-            tt * (FT(1) + d0[gcol] * (p_lev[ilay + 1, gcol] / p0)^α)^FT(0.25)
+        t_lev[ilay + one(ilay), gcol] =
+            tt *
+            (FT(1) + d0[gcol] * (p_lev[ilay + one(ilay), gcol] / p0)^α)^FT(0.25)
         t_lay[ilay, gcol] =
             tt * (FT(1) + d0[gcol] * (p_lay[ilay, gcol] / p0)^α)^FT(0.25)
 
         H = r_d * t_lay[ilay, gcol] / grav_
-        Δz_lay = H * log(p_lev[ilay, gcol] / p_lev[ilay + 1, gcol])
-        z_lev[ilay + 1, gcol] = Δz_lay + z_lev[ilay, gcol]
+        Δz_lay = H * log(p_lev[ilay, gcol] / p_lev[ilay + one(ilay), gcol])
+        z_lev[ilay + one(ilay), gcol] = Δz_lay + z_lev[ilay, gcol]
     end
     t_sfc[gcol] = t_lev[1, gcol]
     return nothing

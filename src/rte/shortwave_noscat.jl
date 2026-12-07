@@ -107,8 +107,8 @@ end
         flux::FluxSW,
         op::OneScalar,
         bcs_sw::SwBCs,
-        igpt::Int,
-        n_gpt::Int,
+        igpt::Integer,
+        n_gpt::Integer,
         solar_frac::AbstractFloat,
         gcol,
         nlev,
@@ -121,11 +121,11 @@ No-scattering solver for the shortwave problem.
     flux::FluxSW,
     op::OneScalar,
     bcs_sw::SwBCs,
-    igpt::Int,
-    n_gpt::Int,
+    igpt::Integer,
+    n_gpt::Integer,
     solar_frac::AbstractFloat,
-    gcol::Int,
-    nlev::Int,
+    gcol::Integer,
+    nlev::Integer,
 )
     (; toa_flux, cos_zenith) = bcs_sw
     τ = op.τ
@@ -136,13 +136,13 @@ No-scattering solver for the shortwave problem.
         toa_flux[gcol] * solar_frac * cos_zenith[gcol]
     @inbounds flux_dn[gcol, nlev] = flux_dn_dir[gcol, nlev]
     @inbounds flux_up[gcol, nlev] = FT(0)
-    ilev = nlev - 1
-    @inbounds while ilev ≥ 1
+    ilev = nlev - one(nlev)
+    @inbounds while ilev ≥ one(ilev)
         flux_dn_dir[gcol, ilev] =
-            flux_dn_dir[gcol, ilev + 1] *
+            flux_dn_dir[gcol, ilev + one(ilev)] *
             exp(-τ[gcol, ilev] / max(cos_zenith[gcol], Numerics.μ₀_min(FT)))
         flux_dn[gcol, ilev] = flux_dn_dir[gcol, ilev]
         flux_up[gcol, ilev] = FT(0)
-        ilev -= 1
+        ilev -= one(ilev)
     end
 end

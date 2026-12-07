@@ -83,25 +83,28 @@ function update_profile_lw_kernel!(
     ft_1by2 = FT(0.5)
     @inbounds begin
         # updating t_lay based on heating rate
-        for glay in 1:nlay
+        for glay in one(nlay):nlay
             t_lay[glay, gcol] += Δt * hr_lay[glay, gcol]
         end
         # compute t_lev from t_lay
-        for glev in 2:(nlay - 1)
+        for glev in oftype(nlay, 2):(nlay - one(nlay))
             t_lev[glev, gcol] =
-                ft_1by3 * t_lay[glev - 1, gcol] + ft_5by6 * t_lay[glev, gcol] -
-                ft_1by6 * t_lay[glev + 1, gcol]
+                ft_1by3 * t_lay[glev - one(glev), gcol] +
+                ft_5by6 * t_lay[glev, gcol] -
+                ft_1by6 * t_lay[glev + one(glev), gcol]
         end
 
         t_lev[nlay, gcol] =
-            ft_1by3 * t_lay[nlay, gcol] + ft_5by6 * t_lay[nlay - 1, gcol] -
-            ft_1by6 * t_lay[nlay - 2, gcol]
+            ft_1by3 * t_lay[nlay, gcol] +
+            ft_5by6 * t_lay[nlay - one(nlay), gcol] -
+            ft_1by6 * t_lay[nlay - oftype(nlay, 2), gcol]
 
         t_lev[1, gcol] = FT(2) * t_lay[1, gcol] - t_lev[2, gcol]
 
-        t_lev[nlay + 1, gcol] = FT(2) * t_lay[nlay, gcol] - t_lev[nlay, gcol]
+        t_lev[nlay + one(nlay), gcol] =
+            FT(2) * t_lay[nlay, gcol] - t_lev[nlay, gcol]
 
-        for glev in 1:nlev
+        for glev in one(nlev):nlev
             T_ex_lev[glev, gcol] = sqrt(
                 sqrt(
                     (flux_dn[glev, gcol] + (flux_net[glev, gcol] * ft_1by2)) / sbc,
@@ -109,9 +112,9 @@ function update_profile_lw_kernel!(
             )
         end
 
-        for glev in 2:nlev
-            flux_grad[glev - 1, gcol] =
-                abs(flux_net[glev, gcol] - flux_net[glev - 1, gcol])
+        for glev in oftype(nlev, 2):nlev
+            flux_grad[glev - one(glev), gcol] =
+                abs(flux_net[glev, gcol] - flux_net[glev - one(glev), gcol])
         end
     end
 end
@@ -158,10 +161,10 @@ function compute_gray_heating_rate_kernel!(
     nlay,
     gcol,
 )
-    for ilay in 1:nlay
+    for ilay in one(nlay):nlay
         @inbounds hr_lay[ilay, gcol] =
-            grav_ * (flux_net[ilay + 1, gcol] - flux_net[ilay, gcol]) /
-            (p_lev[ilay + 1, gcol] - p_lev[ilay, gcol]) / cp_d_
+            grav_ * (flux_net[ilay + one(ilay), gcol] - flux_net[ilay, gcol]) /
+            (p_lev[ilay + one(ilay), gcol] - p_lev[ilay, gcol]) / cp_d_
     end
     return nothing
 end
