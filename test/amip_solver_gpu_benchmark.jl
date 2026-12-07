@@ -27,10 +27,8 @@ const amip_domain_nlay = 79
 # ClimaParams' `planet_radius`, which ClimaAtmos reads off the sphere.
 const amip_planet_radius = 6.371e6
 
-# ClimaAtmos's `cloud_optical_depth_factor` for an overcast grid-mean cloud:
-# relative variance (1 + 0.072)(1 + 0.25) - 1 = 0.34 (the truncated-Gaussian
-# value at cf -> 1 and the default `cloud_condensate_relative_variance_floor`),
-# so ν = 1 / 0.34 and χ = exp(ψ(ν) - ln ν) ≈ 0.836.
+# A typical overcast value of ClimaAtmos's `cloud_optical_depth_factor`; only
+# its cost is measured here.
 const amip_sw_cloud_optical_depth_factor = 0.84
 
 """
