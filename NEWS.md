@@ -4,6 +4,15 @@ RRTMGP.jl Release Notes
 main
 ----
 
+- [#646](https://github.com/CliMA/RRTMGP.jl/pull/646) The g-point-grouped
+  two-stream solves compute once per column what a band's g-points share,
+  evaluate each g-point's optics during its sweeps, and sum their lanes' fluxes
+  in registers. In every two-stream solve, the downward pass reuses two
+  coefficients of each layer from the upward pass. This changes fluxes at
+  roundoff. Lookup tables saved by `save_lookup_tables` before this change must
+  be saved again. On an A100, the flagship AMIP benchmark's radiation solves run
+  3.0 (cloudy state) to 4.1 (cloud-free initial state) times as fast as with
+  #644 alone.
 - [#644](https://github.com/CliMA/RRTMGP.jl/pull/644) **Breaking:** The
   g-point-grouped solves run as one kernel per spectrum, in which a column's
   groups are lanes of one warp that sum their fluxes with shuffles, so

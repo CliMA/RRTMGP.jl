@@ -22,6 +22,8 @@
     igpt,
     mask_store = getproperty(cloud_state, S),
     wcol = gcol,
+    bounds = nothing,
+    store = Val(true),
 ) where {S}
     mask = view(mask_store, :, wcol)
     # The band is part of the key: the two bands sample independently, and
@@ -30,20 +32,20 @@
         S === :mask_sw ? AtmosphericStates.MCICA_BAND_SALT_SW :
         AtmosphericStates.MCICA_BAND_SALT_LW
     key = (@inbounds cloud_state.mcica_key[1]) ⊻ band_key
-    Optics.build_cloud_mask!(
+    # Given `bounds`, the first and last cloudy layers of the column (see
+    # `cloud_layer_bounds`), the mask is set only within them. The caller knows
+    # that the other layers are clear. With `store = Val(false)` as well, the
+    # call sets no mask and only returns whether any layer is cloudy.
+    return Optics.build_cloud_mask!(
         mask,
         view(cloud_state.cld_frac, :, gcol),
         cloud_state.mask_type,
         key,
         gcol,
         igpt,
+        something(bounds, ())...,
+        (isnothing(bounds) ? () : (store,))...,
     )
-    # Not `any(mask)`, which iterates a view with `Int` indices
-    nlay = index_size(mask, 1)
-    @inbounds for ilay in one(nlay):nlay
-        mask[ilay] && return true
-    end
-    return false
 end
 
 # Accumulate one g-point's fluxes into the broadband accumulator for one
