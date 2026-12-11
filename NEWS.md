@@ -4,6 +4,9 @@ RRTMGP.jl Release Notes
 main
 ----
 
+v1.3.0
+----
+
 - [#646](https://github.com/CliMA/RRTMGP.jl/pull/646) The g-point-grouped
   two-stream solves compute once per column what a band's g-points share,
   evaluate each g-point's optics during its sweeps, and sum their lanes' fluxes
