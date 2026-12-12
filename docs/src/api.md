@@ -81,10 +81,20 @@ RRTMGP.Numerics.index_size
 
 ## Spectrally resolved fluxes
 
-Optional per-band fluxes, enabled with `spectral_fluxes = true` when
-constructing the [`RRTMGPSolver`](@ref RRTMGP.RRTMGPSolver). Summing a getter
-over its band dimension recovers the corresponding broadband flux; see
-[Get per-band (spectral) fluxes](howto/spectral_fluxes.md).
+Optional spectrally resolved fluxes configured when constructing an
+[`RRTMGPSolver`](@ref RRTMGP.RRTMGPSolver):
+
+- **3D per-band fluxes (`spectral_fluxes = true`):** `spectral_{lw,sw}_flux_*`
+  return `(nlev, ncol, n_bnd)` views; summing a getter over its band dimension
+  recovers the corresponding broadband flux.
+- **1D surface two-band shortwave fluxes (`surface_sw_two_band = true`):**
+  [`surface_sw_flux_dn_vis`](@ref RRTMGP.surface_sw_flux_dn_vis) and
+  [`surface_sw_flux_dn_nir`](@ref RRTMGP.surface_sw_flux_dn_nir) return direct
+  1D `(ncol,)` surface (`level = 1`) buffers whose sum recovers
+  `sw_flux_dn(s)[1, :]`, leaving 3D per-band buffers unallocated and preserving
+  GPU g-point grouping.
+
+See [How to get per-band (spectral) fluxes](howto/spectral_fluxes.md).
 
 ```@docs
 RRTMGP.spectral_lw_flux_up
@@ -93,9 +103,12 @@ RRTMGP.spectral_lw_flux_net
 RRTMGP.spectral_sw_flux_up
 RRTMGP.spectral_sw_flux_dn
 RRTMGP.spectral_sw_flux_net
+RRTMGP.surface_sw_flux_dn_vis
+RRTMGP.surface_sw_flux_dn_nir
 RRTMGP.lw_band_bounds
 RRTMGP.sw_band_bounds
 RRTMGP.Fluxes.FluxBand
+RRTMGP.Fluxes.SurfaceSWTwoBand
 ```
 
 ## Grid adaptation

@@ -112,6 +112,43 @@ end
         lookups = placeholder,
         spectral_fluxes = true,
     )
+
+    # surface two-band SW fluxes reject gray radiation and invalid split args
+    @test_throws "not supported for GrayRadiation" RRTMGP.RRTMGPSolver(
+        gp,
+        RRTMGP.GrayRadiation(),
+        params,
+        bcs_lw,
+        bcs_sw,
+        as;
+        surface_sw_two_band = true,
+    )
+    for bad_band in (0, 15)
+        @test_throws "sw_split_band must be in 1:14" RRTMGP.RRTMGPSolver(
+            gp,
+            RRTMGP.ClearSkyRadiation(false),
+            params,
+            bcs_lw,
+            bcs_sw,
+            as;
+            lookups = placeholder,
+            surface_sw_two_band = true,
+            sw_split_band = bad_band,
+        )
+    end
+    for bad_w in (-0.01, 1.01, NaN, Inf)
+        @test_throws "sw_split_vis_weight must be finite and in [0, 1]" RRTMGP.RRTMGPSolver(
+            gp,
+            RRTMGP.ClearSkyRadiation(false),
+            params,
+            bcs_lw,
+            bcs_sw,
+            as;
+            lookups = placeholder,
+            surface_sw_two_band = true,
+            sw_split_vis_weight = bad_w,
+        )
+    end
 end
 
 @testset "getter guards raise informative errors (gray solver)" begin
@@ -139,6 +176,12 @@ end
         solver,
     )
     @test_throws "spectral fluxes were not retained" RRTMGP.spectral_sw_flux_dn(
+        solver,
+    )
+    @test_throws "surface two-band shortwave fluxes were not retained" RRTMGP.surface_sw_flux_dn_vis(
+        solver,
+    )
+    @test_throws "surface two-band shortwave fluxes were not retained" RRTMGP.surface_sw_flux_dn_nir(
         solver,
     )
 

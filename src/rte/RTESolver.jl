@@ -360,6 +360,7 @@ function solve_sw!(
         bcs,
         op,
         state_cache,
+        sfc_sw_two_band,
     )::TwoStreamSWRTE,
     as::AtmosphericState,
     lookup_sw::LookUpSW,
@@ -384,9 +385,11 @@ function solve_sw!(
         lookup_sw_cld,
         lookup_sw_aero,
         lookup_sw_precip,
+        sfc_sw_two_band,
     )
     apply_metric_scaling!(flux, metric_scaling)
     apply_metric_scaling!(band_flux, metric_scaling)
+    apply_metric_scaling!(sfc_sw_two_band, metric_scaling)
 end
 
 end
