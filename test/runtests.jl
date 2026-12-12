@@ -188,6 +188,10 @@ printstyled("\n\nStandalone spectral solve(profile) tests\n", color = color1)
 printstyled("=================================\n\n", color = color1)
 include("standalone_spectral.jl")
 
+printstyled("\n\nSurface two-band (VIS/NIR) SW flux tests\n", color = color1)
+printstyled("=================================\n\n", color = color1)
+include("surface_sw_two_band.jl")
+
 printstyled("\n\nOptics utilities tests\n", color = color1)
 printstyled("==============\n\n", color = color1)
 include("optics_utils.jl")

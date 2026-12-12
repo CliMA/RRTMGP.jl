@@ -9,6 +9,7 @@ export AbstractFlux,
     FluxLW,
     FluxSW,
     FluxBand,
+    SurfaceSWTwoBand,
     FluxPresentation,
     update_presentation!,
     transpose_into!,
@@ -16,6 +17,8 @@ export AbstractFlux,
     set_flux_to_zero!,
     set_band_flux_to_zero!,
     accumulate_band_flux!,
+    set_sfc_two_band_to_zero!,
+    accumulate_sfc_two_band!,
     apply_metric_scaling!,
     compute_net_flux!
 
@@ -213,6 +216,144 @@ end
         bd[ilev, gcol, ibnd] += flux_dn[gcol, ilev]
     end
     return nothing
+end
+
+raw"""
+    SurfaceSWTwoBand{FT, FTA1D}
+
+Optional 1D surface (`level = 1`) downwelling all-sky shortwave flux split into
+visible/UV (`flux_dn_vis`) and near-infrared (`flux_dn_nir`) components of
+shape `(ncol,)`. Given band-integrated surface downward fluxes ``F_b``,
+`split_band` (``b_s``), and `w_vis_split` (``w``), the partition is:
+
+```math
+F_{\mathrm{vis}} = w F_{b_s} + \sum_{b > b_s} F_b, \qquad
+F_{\mathrm{nir}} = (1 - w) F_{b_s} + \sum_{b < b_s} F_b,
+```
+
+so ``F_{\mathrm{vis}} + F_{\mathrm{nir}} = \sum_b F_b`` up to floating-point
+roundoff. In RRTMGP's monotonically ordered 14 shortwave bands, the default
+`split_band = 10` (`12850–16000 cm⁻¹`, `625–778 nm`) splits `λ <= 700 nm`
+(VIS+UV: bands 11–14 plus the VIS share of band 10) from `λ > 700 nm` (NIR:
+bands 1–9 plus the NIR share of band 10) via the `T = 5778 K` solar Planck
+fraction `w_vis_split = 0.5258` over `[14285.71, 16000] cm⁻¹`.
+
+Stores two coalesced 1D surface vectors without a vertical dimension or
+presentation transpose, and stays compatible with g-point-grouped GPU execution
+in both shortwave and longwave.
+
+# Fields
+- `flux_dn_vis`: surface downward VIS+UV shortwave flux [W/m²], `(ncol,)`.
+- `flux_dn_nir`: surface downward near-infrared shortwave flux [W/m²],
+  `(ncol,)`.
+- `split_band`: 1-based shortwave band index straddling the VIS/NIR boundary.
+- `w_vis_split`: visible-band fraction in `[0, 1]` assigned to `split_band`.
+"""
+struct SurfaceSWTwoBand{FT <: AbstractFloat, FTA1D <: AbstractArray{FT, 1}}
+    flux_dn_vis::FTA1D
+    flux_dn_nir::FTA1D
+    split_band::Int
+    w_vis_split::FT
+end
+Adapt.@adapt_structure SurfaceSWTwoBand
+
+"""
+    SurfaceSWTwoBand(
+        grid_params::RRTMGPGridParams;
+        split_band::Int = 10,
+        w_vis_split::Real = 0.5258,
+    )
+
+Allocate a `SurfaceSWTwoBand` matching the element type, column count `ncol`,
+and device array type of `grid_params`, with both `flux_dn_vis` and
+`flux_dn_nir` initialized to zero and `w_vis_split` converted to
+`eltype(grid_params)`.
+
+Throws an `ErrorException` if `split_band < 1` or if `w_vis_split` is
+non-finite or outside `[0, 1]`. (Upper-bound checking against `nbnd_sw` is
+performed by [`RRTMGPSolver`](@ref RRTMGP.RRTMGPSolver).)
+"""
+function SurfaceSWTwoBand(
+    grid_params::RRTMGPGridParams;
+    split_band::Int = 10,
+    w_vis_split::Real = 0.5258,
+)
+    split_band >= 1 || error("split_band must be >= 1, got $split_band.")
+    (isfinite(w_vis_split) && 0 <= w_vis_split <= 1) ||
+        error("w_vis_split must be finite and in [0, 1], got $w_vis_split.")
+    (; ncol) = grid_params
+    FT = eltype(grid_params)
+    DA = ClimaComms.array_type(grid_params)
+    flux_dn_vis = fill!(DA{FT}(undef, ncol), FT(0))
+    flux_dn_nir = fill!(DA{FT}(undef, ncol), FT(0))
+    return SurfaceSWTwoBand{FT, typeof(flux_dn_vis)}(
+        flux_dn_vis,
+        flux_dn_nir,
+        split_band,
+        FT(w_vis_split),
+    )
+end
+
+@inline function _vis_weight(
+    split_band::Int,
+    w_vis_split::FT,
+    ibnd::Integer,
+) where {FT <: AbstractFloat}
+    # Truncate `split_band` to `typeof(ibnd)` so GPU kernels stay in 32-bit
+    # integer arithmetic.
+    sb = split_band % typeof(ibnd)
+    return ifelse(ibnd > sb, one(FT), ifelse(ibnd == sb, w_vis_split, zero(FT)))
+end
+
+# Zero a single column of a surface two-band buffer (no-op when off).
+@inline set_sfc_two_band_to_zero!(::Nothing, col) = nothing
+@inline function set_sfc_two_band_to_zero!(
+    sfc::SurfaceSWTwoBand{FT},
+    col,
+) where {FT}
+    @inbounds begin
+        sfc.flux_dn_vis[col] = FT(0)
+        sfc.flux_dn_nir[col] = FT(0)
+    end
+    return nothing
+end
+
+# Accumulate a surface (`level = 1`) downward shortwave flux contribution from
+# band `ibnd` into column `col` of `sfc`. Overwrites when `first` is true and
+# adds thereafter so sunlit columns need no separate zeroing pass (night columns
+# are zeroed via `set_sfc_two_band_to_zero!`). Specialized to a no-op on
+# `::Nothing`.
+@inline accumulate_sfc_two_band!(::Nothing, dn_sfc, col, ibnd, first::Bool) =
+    nothing
+@inline function accumulate_sfc_two_band!(
+    sfc::SurfaceSWTwoBand{FT},
+    dn_sfc::FT,
+    col,
+    ibnd,
+    first::Bool,
+) where {FT}
+    w_vis = _vis_weight(sfc.split_band, sfc.w_vis_split, ibnd)
+    w_nir = one(FT) - w_vis
+    dn_vis = w_vis * dn_sfc
+    dn_nir = w_nir * dn_sfc
+    @inbounds if first
+        sfc.flux_dn_vis[col] = dn_vis
+        sfc.flux_dn_nir[col] = dn_nir
+    else
+        sfc.flux_dn_vis[col] += dn_vis
+        sfc.flux_dn_nir[col] += dn_nir
+    end
+    return nothing
+end
+@inline function accumulate_sfc_two_band!(
+    sfc::SurfaceSWTwoBand,
+    flux_dn::AbstractMatrix,
+    col,
+    ibnd,
+    first::Bool,
+)
+    @inbounds dn_sfc = flux_dn[col, one(col)]
+    return accumulate_sfc_two_band!(sfc, dn_sfc, col, ibnd, first)
 end
 
 """
@@ -453,6 +594,43 @@ function apply_metric_scaling!(band::FluxBand, metric_scaling::AbstractArray)
     # `(nlev, ncol)` scaling broadcasts across the band dimension directly.
     band.flux_up .= band.flux_up .* metric_scaling
     band.flux_dn .= band.flux_dn .* metric_scaling
+    return nothing
+end
+
+# Deep-atmosphere scaling of the optional 1D surface two-band shortwave fluxes.
+# `metric_scaling` uses the vertical-first `(nlev, ncol)` layout, so row 1 is
+# the surface factor. Device arrays broadcast through a row view; host arrays
+# use an explicit loop to stay allocation-free across Julia versions.
+apply_metric_scaling!(::SurfaceSWTwoBand, ::Nothing) = nothing
+function apply_metric_scaling!(
+    sfc::SurfaceSWTwoBand,
+    metric_scaling::AbstractArray,
+)
+    sc_sfc = view(metric_scaling, 1, :)
+    sfc.flux_dn_vis .*= sc_sfc
+    sfc.flux_dn_nir .*= sc_sfc
+    return nothing
+end
+function apply_metric_scaling!(
+    sfc::SurfaceSWTwoBand{FT, Vector{FT}},
+    metric_scaling::Matrix{FT},
+) where {FT}
+    vis = sfc.flux_dn_vis
+    nir = sfc.flux_dn_nir
+    (
+        length(vis) == length(nir) == size(metric_scaling, 2) &&
+        size(metric_scaling, 1) >= 1
+    ) || throw(
+        DimensionMismatch(
+            "surface two-band lengths ($(length(vis)), $(length(nir))) do not \
+             match metric_scaling size $(size(metric_scaling))",
+        ),
+    )
+    @inbounds for gcol in eachindex(vis)
+        sc = metric_scaling[1, gcol]
+        vis[gcol] *= sc
+        nir[gcol] *= sc
+    end
     return nothing
 end
 

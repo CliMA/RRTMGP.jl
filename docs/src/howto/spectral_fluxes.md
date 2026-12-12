@@ -54,3 +54,65 @@ wn[:, 1]   # lower/upper wavenumber of longwave band 1
 
 The RRTMGP longwave tables have 16 bands and the shortwave tables 14, following
 [pincus2019](@citet).
+
+## Surface two-band (VIS/NIR) shortwave fluxes
+
+When a host (such as a land or canopy model) needs only the 1D surface
+(`level = 1`) downward all-sky shortwave flux partitioned into visible/UV and
+near-infrared components, pass `surface_sw_two_band = true` instead of
+`spectral_fluxes = true`. This allocates only two `(ncol,)` buffers via
+[`SurfaceSWTwoBand`](@ref RRTMGP.Fluxes.SurfaceSWTwoBand), leaves the 3D
+`(nlev, ncol, nbnd)` per-band buffers unallocated, and preserves GPU g-point
+grouping (`ngpt_groups > 1`) in both shortwave and longwave with zero extra
+`SWGptGroups` workspace.
+
+### Partitioning and band-10 default
+
+Given the band-integrated surface downward all-sky shortwave fluxes ``F_b``,
+`sw_split_band` (``b_s``), and `sw_split_vis_weight` (``w \in [0, 1]``):
+
+```math
+F_{\mathrm{vis}} = w F_{b_s} + \sum_{b > b_s} F_b, \qquad
+F_{\mathrm{nir}} = (1 - w) F_{b_s} + \sum_{b < b_s} F_b.
+```
+
+The two components conserve the surface broadband downward shortwave flux up to
+floating-point roundoff (``F_{\mathrm{vis}} + F_{\mathrm{nir}} = \sum_b F_b``,
+matching `sw_flux_dn(solver)[1, :]`), including row-1
+`deep_atmosphere_inverse_scaling` when supplied, and are zeroed in night and
+horizon columns (`cos_zenith <= 0`).
+
+In RRTMGP's monotonically ordered 14 shortwave bands, the default
+`sw_split_band = 10` (`12850–16000 cm⁻¹`, `625–778 nm`) straddles `λ = 700 nm`
+(`14285.71 cm⁻¹`): bands 11–14 plus the visible fraction of band 10 form
+`λ <= 700 nm` (VIS+UV), and bands 1–9 plus the remaining fraction of band 10
+form `λ > 700 nm` (NIR). The default `sw_split_vis_weight = 0.5258` is the
+`T = 5778 K` solar Planck fraction of band 10 over `[14285.71, 16000] cm⁻¹`.
+
+### Supported configurations
+
+`surface_sw_two_band = true` is supported for all non-gray radiation methods
+(`ClearSkyRadiation`, `AllSkyRadiation`, and
+`AllSkyRadiationWithClearSkyDiagnostics`, where it accumulates the all-sky
+flux) with two-stream shortwave optics (`TwoStream`). Longwave optics may be
+either `TwoStream` or `OneScalar`, and `surface_sw_two_band = true` may also be
+combined with `spectral_fluxes = true`. `GrayRadiation`, `OneScalar` shortwave
+optics, `sw_split_band` outside `1:nbnd_sw`, and non-finite or out-of-`[0, 1]`
+`sw_split_vis_weight` raise an error at construction.
+
+### Example
+
+```julia
+solver = RRTMGP.RRTMGPSolver(
+    grid_params, method, params, bcs_lw, bcs_sw, as;
+    lookups,
+    surface_sw_two_band = true,
+    sw_split_band = 10,          # default
+    sw_split_vis_weight = 0.5258, # default
+)
+RRTMGP.update_fluxes!(solver)
+
+F_vis = RRTMGP.surface_sw_flux_dn_vis(solver)  # (ncol,) direct device buffer
+F_nir = RRTMGP.surface_sw_flux_dn_nir(solver)  # (ncol,) direct device buffer
+F_vis .+ F_nir ≈ RRTMGP.sw_flux_dn(solver)[1, :]
+```

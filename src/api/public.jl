@@ -120,6 +120,8 @@ const PUBLIC_NAMES = (
     :spectral_sw_flux_up,
     :spectral_sw_flux_dn,
     :spectral_sw_flux_net,
+    :surface_sw_flux_dn_vis,
+    :surface_sw_flux_dn_nir,
     :lw_band_bounds,
     :sw_band_bounds,
     # Standalone entry points

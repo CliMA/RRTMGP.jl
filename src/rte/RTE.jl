@@ -277,7 +277,17 @@ function NoScatSWRTE(
 end
 
 """
-    TwoStreamSWRTE(grid_params::RRTMGPGridParams; cos_zenith, toa_flux, sfc_alb_direct, inc_flux_diffuse, sfc_alb_diffuse)
+    TwoStreamSWRTE(
+        grid_params::RRTMGPGridParams;
+        cos_zenith,
+        toa_flux,
+        sfc_alb_direct,
+        inc_flux_diffuse,
+        sfc_alb_diffuse,
+        state_cache = _default_state_cache(grid_params),
+        ngpt_groups = 1,
+        sfc_sw_two_band = nothing,
+    )
 
 A high-level RRTMGP data structure storing the optical
 properties, sources, boundary conditions and fluxes
@@ -294,6 +304,11 @@ configurations for a `2-stream` shortwave simulation.
 - `state_cache`: [`TransposedStateCache`](@ref
   RRTMGP.AtmosphericStates.TransposedStateCache) with column-first copies of
   the hot state arrays (refreshed at each spectral solve), or `nothing`.
+- `gpt_groups`: Optional [`SWGptGroups`](@ref) workspaces for the grouped fused
+  both-skies GPU solve, or `nothing`.
+- `sfc_sw_two_band`: Optional [`SurfaceSWTwoBand`](@ref
+  RRTMGP.Fluxes.SurfaceSWTwoBand) 1D surface VIS/NIR downward flux accumulator,
+  or `nothing`.
 """
 struct TwoStreamSWRTE{
     C,
@@ -305,6 +320,7 @@ struct TwoStreamSWRTE{
     FXBND,
     TSC,
     GG,
+    ST,
 }
     context::C
     op::OP
@@ -315,9 +331,10 @@ struct TwoStreamSWRTE{
     band_flux::FXBND
     state_cache::TSC
     gpt_groups::GG
+    sfc_sw_two_band::ST
 end
 Adapt.@adapt_structure TwoStreamSWRTE
-# By default no per-band (spectrally-resolved) fluxes are retained.
+# By default, no per-band or surface two-band fluxes are retained.
 TwoStreamSWRTE(context, op, src, bcs, fluxb, flux, band_flux) =
     TwoStreamSWRTE(context, op, src, bcs, fluxb, flux, band_flux, nothing)
 TwoStreamSWRTE(context, op, src, bcs, fluxb, flux, band_flux, state_cache) =
@@ -332,6 +349,28 @@ TwoStreamSWRTE(context, op, src, bcs, fluxb, flux, band_flux, state_cache) =
         state_cache,
         nothing,
     )
+TwoStreamSWRTE(
+    context,
+    op,
+    src,
+    bcs,
+    fluxb,
+    flux,
+    band_flux,
+    state_cache,
+    gpt_groups,
+) = TwoStreamSWRTE(
+    context,
+    op,
+    src,
+    bcs,
+    fluxb,
+    flux,
+    band_flux,
+    state_cache,
+    gpt_groups,
+    nothing,
+)
 
 function TwoStreamSWRTE(
     grid_params::RRTMGPGridParams;
@@ -342,6 +381,7 @@ function TwoStreamSWRTE(
     sfc_alb_diffuse,
     state_cache = _default_state_cache(grid_params),
     ngpt_groups::Int = 1,
+    sfc_sw_two_band = nothing,
 )
     _check_ngpt_groups(ngpt_groups)
     (; context) = grid_params
@@ -372,6 +412,7 @@ function TwoStreamSWRTE(
         nothing,
         state_cache,
         gpt_groups,
+        sfc_sw_two_band,
     )
 end
 

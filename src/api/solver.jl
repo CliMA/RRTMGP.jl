@@ -89,6 +89,21 @@ and shortwave boundary conditions, and the atmospheric state. Keyword arguments:
 - `deep_atmosphere_inverse_scaling`: a `(nlev, ncol)` array multiplied into the fluxes for deep-atmosphere geometric scaling (the host supplies the multiplicative inverse of its metric scaling), or `nothing` (default) for the shallow-atmosphere approximation.
 - `lookups`: prebuilt lookup tables to reuse, or `nothing` (default) to build them internally.
 - `spectral_fluxes`: if `true`, also retain per-band fluxes (two-stream, non-gray only); default `false`.
+- `surface_sw_two_band`: if `true`, retain 1D `(ncol,)` surface downward
+  all-sky VIS/NIR shortwave fluxes ([`surface_sw_flux_dn_vis`](@ref),
+  [`surface_sw_flux_dn_nir`](@ref)) partitioned as
+  `F_vis = w_vis_split * F_{split_band} + ∑_{b > split_band} F_b` and
+  `F_nir = (1 - w_vis_split) * F_{split_band} + ∑_{b < split_band} F_b`, while
+  leaving 3D per-band buffers unallocated and preserving GPU g-point grouping
+  (two-stream shortwave, non-gray only); default `false`.
+- `sw_split_band`: 1-based shortwave band index (`1:nbnd_sw`) straddling the
+  VIS/NIR boundary when `surface_sw_two_band = true`; default `10`
+  (`12850–16000 cm⁻¹`, `625–778 nm` in RRTMGP's monotonically ordered 14 SW
+  bands, splitting `λ <= 700 nm` VIS+UV in bands 11–14 plus the VIS share of
+  band 10 from `λ > 700 nm` NIR in bands 1–9 plus the NIR share of band 10).
+- `sw_split_vis_weight`: finite visible-band fraction in `[0, 1]` assigned to
+  `sw_split_band` when `surface_sw_two_band = true`; default `0.5258` (the
+  `T = 5778 K` solar Planck fraction over `[14285.71, 16000] cm⁻¹`).
 - `n_gauss_angles`: number of Gauss-Jacobi-5 quadrature angles (1-4) for the
   spectral non-scattering longwave hemispheric integral; default `1` (the
   diffusivity approximation). Not applicable to the two-stream longwave solver
@@ -158,6 +173,9 @@ function RRTMGPSolver(
     deep_atmosphere_inverse_scaling = nothing,
     lookups = nothing,
     spectral_fluxes = false,
+    surface_sw_two_band::Bool = false,
+    sw_split_band::Int = 10,
+    sw_split_vis_weight::Real = 0.5258,
     n_gauss_angles::Int = 1,
     ngpt_groups::Int = RTE.default_ngpt_groups(grid_params),
 )
@@ -278,6 +296,32 @@ function RRTMGPSolver(
         band_flux_sw = nothing
     end
 
+    # Optional 1D surface two-band (VIS/NIR) downward shortwave flux buffers.
+    # Keeps 3D `band_flux_*` unallocated and preserves g-point grouping for both
+    # shortwave and longwave.
+    if surface_sw_two_band
+        radiation_method isa GrayRadiation && error(
+            "surface_sw_two_band = true is not supported for GrayRadiation \
+             (a single band).",
+        )
+        op_sw isa OneScalar && error(
+            "surface_sw_two_band = true requires two-stream shortwave optics.",
+        )
+        (1 <= sw_split_band <= lookups.nbnd_sw) ||
+            error("sw_split_band must be in 1:$(lookups.nbnd_sw), \
+                   got $sw_split_band.")
+        (isfinite(sw_split_vis_weight) && 0 <= sw_split_vis_weight <= 1) ||
+            error("sw_split_vis_weight must be finite and in [0, 1], \
+                   got $sw_split_vis_weight.")
+        sfc_sw_two_band = Fluxes.SurfaceSWTwoBand(
+            grid_params;
+            split_band = sw_split_band,
+            w_vis_split = sw_split_vis_weight,
+        )
+    else
+        sfc_sw_two_band = nothing
+    end
+
     # Column-first copies of the hot state arrays for coalesced gas-optics
     # reads; one cache shared by the longwave and shortwave workspaces
     # (refreshed at each spectral solve). Gray radiation reads its analytic
@@ -318,6 +362,7 @@ function RRTMGPSolver(
             band_flux_sw, # optional per-band fluxes (or `nothing`)
             state_cache,
             gpt_groups_sw, # per-group workspaces, or `nothing` for one group
+            sfc_sw_two_band, # optional 1D surface VIS/NIR fluxes (or `nothing`)
         )
     # Workspaces for the g-point-grouped fused longwave solve. The radiation
     # method is part of the gate because only its `update_lw_fluxes!` reaches

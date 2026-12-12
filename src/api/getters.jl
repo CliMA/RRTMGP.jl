@@ -485,6 +485,61 @@ Return the per-band net (up - down) shortwave flux [W/m²]: a domain-masked
 spectral_sw_flux_net(s::RRTMGPSolver) =
     _domain_view(s, _solver_band_flux(s.sws).flux_net)
 
+# Internal helpers for the optional 1D surface two-band (VIS/NIR) SW buffers.
+_require_sfc_sw_two_band(::Nothing) =
+    error("surface two-band shortwave fluxes were not retained; construct the \
+           `RRTMGPSolver` with `surface_sw_two_band = true`.")
+_require_sfc_sw_two_band(sfc::Fluxes.SurfaceSWTwoBand) = sfc
+_solver_sfc_sw_two_band(ws) =
+    hasproperty(ws, :sfc_sw_two_band) ?
+    _require_sfc_sw_two_band(ws.sfc_sw_two_band) :
+    error("surface two-band shortwave fluxes require a two-stream, \
+           non-gray solver.")
+
+"""
+    surface_sw_flux_dn_vis(s::RRTMGPSolver)
+
+Return the surface (`level = 1`) downward all-sky visible/UV shortwave flux
+[W/m²] directly as a 1D `(ncol,)` device buffer (no vertical dimension, no
+presentation transpose, and unaffected by `isothermal_boundary_layer`).
+
+With the default `sw_split_band = 10` and `sw_split_vis_weight = 0.5258`, this
+holds the `λ <= 700 nm` (VIS+UV) share (bands 11–14 plus `0.5258` of band 10).
+Always accumulates the all-sky flux (including under
+`AllSkyRadiationWithClearSkyDiagnostics`), zeros night and horizon columns
+(`cos_zenith <= 0`), and applies row 1 of `deep_atmosphere_inverse_scaling` when
+configured. Summing with [`surface_sw_flux_dn_nir`](@ref) recovers
+`sw_flux_dn(s)[1, :]` up to floating-point roundoff. Requires
+`surface_sw_two_band = true` (two-stream shortwave, non-gray).
+
+See also [`surface_sw_flux_dn_nir`](@ref), [`sw_flux_dn`](@ref),
+[`sw_band_bounds`](@ref), and [`RRTMGPSolver`](@ref).
+"""
+surface_sw_flux_dn_vis(s::RRTMGPSolver) =
+    _solver_sfc_sw_two_band(s.sws).flux_dn_vis
+
+"""
+    surface_sw_flux_dn_nir(s::RRTMGPSolver)
+
+Return the surface (`level = 1`) downward all-sky near-infrared shortwave flux
+[W/m²] directly as a 1D `(ncol,)` device buffer (no vertical dimension, no
+presentation transpose, and unaffected by `isothermal_boundary_layer`).
+
+With the default `sw_split_band = 10` and `sw_split_vis_weight = 0.5258`, this
+holds the `λ > 700 nm` (NIR) share (bands 1–9 plus `1 - 0.5258` of band 10).
+Always accumulates the all-sky flux (including under
+`AllSkyRadiationWithClearSkyDiagnostics`), zeros night and horizon columns
+(`cos_zenith <= 0`), and applies row 1 of `deep_atmosphere_inverse_scaling` when
+configured. Summing with [`surface_sw_flux_dn_vis`](@ref) recovers
+`sw_flux_dn(s)[1, :]` up to floating-point roundoff. Requires
+`surface_sw_two_band = true` (two-stream shortwave, non-gray).
+
+See also [`surface_sw_flux_dn_vis`](@ref), [`sw_flux_dn`](@ref),
+[`sw_band_bounds`](@ref), and [`RRTMGPSolver`](@ref).
+"""
+surface_sw_flux_dn_nir(s::RRTMGPSolver) =
+    _solver_sfc_sw_two_band(s.sws).flux_dn_nir
+
 """
     lw_band_bounds(s::RRTMGPSolver)
 

@@ -144,8 +144,18 @@ The clear-sky counterparts (`AllSkyRadiationWithClearSkyDiagnostics` only)
 mirror these: `clear_lw_flux_up`/`clear_lw_flux_dn`/`clear_lw_flux_net`,
 `clear_sw_flux_up`/`clear_sw_flux_dn`/`clear_sw_direct_flux_dn`/
 `clear_sw_flux_net`, and `clear_net_flux`. Per-band fluxes
-(`spectral_{lw,sw}_flux_{up,dn,net}`, `(nlev, ncol, nbnd)`) are covered on the
-[API](@ref) page; all six are views into the retained per-band buffers.
+(`spectral_{lw,sw}_flux_{up,dn,net}`, `(nlev, ncol, nbnd)`) and the optional 1D
+surface two-band shortwave fluxes are covered on the [API](@ref) page: the six
+`spectral_*` getters are views into the retained 3D per-band buffers, whereas
+[`surface_sw_flux_dn_vis`](@ref RRTMGP.surface_sw_flux_dn_vis) and
+[`surface_sw_flux_dn_nir`](@ref RRTMGP.surface_sw_flux_dn_nir)
+(`surface_sw_two_band = true`) return the retained 1D `(ncol,)` device buffers
+directly (no vertical dimension, no presentation transpose, unaffected by
+`isothermal_boundary_layer`). Both hold all-sky surface (`level = 1`) downward
+shortwave fluxes [W/m²] (including under
+`AllSkyRadiationWithClearSkyDiagnostics`), zero night/horizon columns
+(`cos_zenith <= 0`), include row 1 of `deep_atmosphere_inverse_scaling` when
+set, and sum to `sw_flux_dn(s)[1, :]` up to floating-point roundoff.
 
 ### Clouds and aerosols
 

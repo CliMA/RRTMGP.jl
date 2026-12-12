@@ -182,6 +182,13 @@ chemistry or canopy scheme needs. See [How to get per-band (spectral)
 fluxes](spectral_fluxes.md) for the full recipe and the supported
 configurations.
 
+For land or canopy hosts that need only 1D surface downward VIS/NIR shortwave
+fluxes (without allocating 3D `(nlev, ncol, nbnd)` per-band buffers or disabling
+GPU g-point grouping), pass `surface_sw_two_band = true` and read
+[`surface_sw_flux_dn_vis`](@ref RRTMGP.surface_sw_flux_dn_vis) and
+[`surface_sw_flux_dn_nir`](@ref RRTMGP.surface_sw_flux_dn_nir); see the surface
+two-band section of [How to get per-band (spectral) fluxes](spectral_fluxes.md).
+
 ## 7. Debugging: opt-in input validation
 
 During development, enable range checks on every solve:

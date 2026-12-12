@@ -69,6 +69,7 @@ function rte_sw_2stream_solve!(
     lookup_sw_cld::Union{LookUpCld, Nothing} = nothing,
     lookup_sw_aero::Union{LookUpAerosolMerra, Nothing} = nothing,
     lookup_sw_precip::Union{LookUpPrecip, Nothing} = nothing,
+    sfc_sw_two_band = nothing,
 )
     nlay, ncol = AtmosphericStates.get_dims(as)
     set_band_flux_to_zero!(band_flux)
@@ -88,6 +89,7 @@ function rte_sw_2stream_solve!(
         lookup_sw_cld,
         lookup_sw_aero,
         lookup_sw_precip,
+        sfc_sw_two_band,
     )
     @cuda always_inline = true threads = (tx) blocks = (bx) rte_sw_2stream_solve_CUDA!(
         int32_arrays(args)...,
@@ -110,6 +112,7 @@ function rte_sw_2stream_solve_CUDA!(
     lookup_sw_cld::Union{LookUpCld, Nothing} = nothing,
     lookup_sw_aero::Union{LookUpAerosolMerra, Nothing} = nothing,
     lookup_sw_precip::Union{LookUpPrecip, Nothing} = nothing,
+    sfc_sw_two_band = nothing,
 )
     gcol = threadIdx().x + (blockIdx().x - 1i32) * blockDim().x # global id
     nlev = nlay + 1i32
@@ -141,11 +144,13 @@ function rte_sw_2stream_solve_CUDA!(
                     lookup_sw.band_data.major_gpt2bnd[igpt] % Int32,
                     n_gpt,
                     nlev,
+                    sfc_sw_two_band,
                 )
                 n_cloudy_gpts += Int32(cloudy)
             end
             if μ₀ ≤ 0 # zero out columns with zenith angle ≥ π/2
                 set_flux_to_zero!(flux_sw, gcol, nlev)
+                set_sfc_two_band_to_zero!(sfc_sw_two_band, gcol)
             else
                 compute_net_flux!(flux_sw, gcol, nlev)
 
@@ -183,6 +188,7 @@ function rte_sw_2stream_solve_both_skies!(
     lookup_sw_aero::Union{LookUpAerosolMerra, Nothing},
     lookup_sw_precip::Union{LookUpPrecip, Nothing} = nothing,
     gpt_groups = nothing,
+    sfc_sw_two_band = nothing,
 )
     nlay, ncol = AtmosphericStates.get_dims(as)
     tx, bx = _configure_threadblock(ncol)
@@ -200,6 +206,7 @@ function rte_sw_2stream_solve_both_skies!(
             lookup_sw_cld,
             lookup_sw_aero,
             lookup_sw_precip,
+            sfc_sw_two_band,
         )
     end
     args = (
@@ -218,6 +225,7 @@ function rte_sw_2stream_solve_both_skies!(
         lookup_sw_cld,
         lookup_sw_aero,
         lookup_sw_precip,
+        sfc_sw_two_band,
     )
     @cuda always_inline = true threads = (tx) blocks = (bx) rte_sw_2stream_solve_both_skies_CUDA!(
         int32_arrays(args)...,
@@ -251,6 +259,7 @@ function rte_sw_2stream_solve_both_skies_CUDA!(
     lookup_sw_cld::Union{LookUpCld, Nothing},
     lookup_sw_aero::Union{LookUpAerosolMerra, Nothing},
     lookup_sw_precip::Union{LookUpPrecip, Nothing} = nothing,
+    sfc_sw_two_band = nothing,
 )
     gcol = threadIdx().x + (blockIdx().x - 1i32) * blockDim().x # global id
     nlev = nlay + 1i32
@@ -283,6 +292,7 @@ function rte_sw_2stream_solve_both_skies_CUDA!(
                     lookup_sw.band_data.major_gpt2bnd[igpt] % Int32,
                     n_gpt,
                     nlev,
+                    sfc_sw_two_band,
                 )
                 n_cloudy_gpts += Int32(cloudy)
             end
@@ -291,6 +301,7 @@ function rte_sw_2stream_solve_both_skies_CUDA!(
             if μ₀ ≤ 0
                 set_flux_to_zero!(flux_sw, gcol, nlev)
                 set_flux_to_zero!(flux_sw_clear, gcol, nlev)
+                set_sfc_two_band_to_zero!(sfc_sw_two_band, gcol)
             else
                 compute_net_flux!(flux_sw, gcol, nlev)
                 compute_net_flux!(flux_sw_clear, gcol, nlev)

@@ -28,6 +28,7 @@ and ``μ₀`` (cosine of the solar zenith angle).
 | `SourceSW2Str` | internal arrays of `sw_solver_2stream` | — |
 | `FluxLW`, `FluxSW` (`flux_up`, `flux_dn`, `flux_net`, `flux_dn_dir` — same field names) | `mo_fluxes`: `ty_fluxes_broadband` | ``F^↑``, ``F^↓`` |
 | `Fluxes.FluxBand` (`spectral_fluxes = true`) | `extensions/mo_fluxes_byband`: `ty_fluxes_byband` | — |
+| `Fluxes.SurfaceSWTwoBand` (`surface_sw_two_band = true`) | (RRTMGP.jl extension; no Fortran counterpart) | 1D surface ``F^↓_{\mathrm{vis}}``, ``F^↓_{\mathrm{nir}}`` |
 | `LwBCs` (`sfc_emis`, `inc_flux`) | the `rte_lw` arguments `sfc_emis`, `inc_flux` | ``ε_{\mathrm{sfc}}`` |
 | `SwBCs` (`cos_zenith`, `toa_flux`, `sfc_alb_direct`, `inc_flux_diffuse`, `sfc_alb_diffuse`) | the `rte_sw` arguments `mu0`, `inc_flux`, `sfc_alb_dir`, `sfc_alb_dif`, `inc_flux_dif` | ``μ₀``, ``α`` |
 | `AngularDiscretization` (`gauss_Ds`, `gauss_wts`) | the `gauss_Ds`/`gauss_wts` tables in `mo_rte_solver_kernels` (`n_gauss_angles`) | Gauss–Jacobi-5 quadrature, [hogan2024](@cite) Table 1 |
