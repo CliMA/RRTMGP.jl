@@ -4,6 +4,13 @@ RRTMGP.jl Release Notes
 main
 ----
 
+- [#642](https://github.com/CliMA/RRTMGP.jl/pull/642) The GPU benchmark
+  ratchet also times one radiation update on an `RRTMGPSolver` the way
+  ClimaAtmos calls it, at the AMIP benchmark's grid and flags. Its A100
+  baseline is now recorded by the Buildkite step itself, and its tolerance is
+  5% instead of 20%; the header of `perf/benchmark_ratchet.jl` says how to
+  re-record it.
+
 v1.3.0
 ----
 

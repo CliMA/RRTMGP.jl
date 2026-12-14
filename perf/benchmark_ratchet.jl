@@ -13,8 +13,10 @@ constructor's own defaults:
     perf/benchmark_baselines/<device_key>.txt
 
 A measurement slower than baseline × (1 + tolerance) fails its `@test`. The
-tolerance (default 20%, chosen for shared-cluster timing noise) can be
-overridden with the `RRTMGP_BENCH_TOL_PCT` environment variable.
+tolerance defaults to 5% and can be overridden with the `RRTMGP_BENCH_TOL_PCT`
+environment variable. Three runs of the Buildkite step on one commit agreed to
+within 0.75% on every case, so 5% leaves room for which A100 the step lands on
+and for other jobs on the node, and still sees a regression of a few percent.
 
 A missing baseline for this GPU, or one recorded on another Julia version, is
 an error: it leaves nothing to compare against, and recording it silently is
@@ -167,7 +169,10 @@ function write_baseline(path, results)
             "# recorded: ",
             get(ENV, "BUILDKITE_BUILD_URL", "local run"),
         )
-        println(io, "# regenerate with RRTMGP_BENCH_WRITE_BASELINE=1")
+        println(
+            io,
+            "# to re-record, see the header of perf/benchmark_ratchet.jl",
+        )
         for (name, ns) in sort(collect(results); by = first)
             println(io, "$name $ns")
         end
@@ -187,7 +192,7 @@ function baseline_julia(path)
     return nothing
 end
 
-const tol = parse(Float64, get(ENV, "RRTMGP_BENCH_TOL_PCT", "20")) / 100
+const tol = parse(Float64, get(ENV, "RRTMGP_BENCH_TOL_PCT", "5")) / 100
 const write_mode = get(ENV, "RRTMGP_BENCH_WRITE_BASELINE", "0") == "1"
 const path = baseline_path(device_key())
 const baseline = read_baseline(path)

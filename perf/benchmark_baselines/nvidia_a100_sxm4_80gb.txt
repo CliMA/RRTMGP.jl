@@ -1,19 +1,19 @@
-# RRTMGP GPU benchmark baseline (minimum ns)
+# RRTMGP GPU benchmark minima (ns)
 # device: NVIDIA A100-SXM4-80GB
 # julia: 1.13.3
-# recorded: local run
+# recorded: https://buildkite.com/clima/rrtmgp-clima-a100-pipeline/builds/63
 # regenerate with RRTMGP_BENCH_WRITE_BASELINE=1
-all_sky_lw_Float32 7.445448e8
-all_sky_lw_Float64 9.52205442e8
-all_sky_sw_Float32 6.66325885e8
-all_sky_sw_Float64 8.71819056e8
-all_sky_with_aerosols_lw_Float32 8.03505222e8
-all_sky_with_aerosols_lw_Float64 1.063670906e9
-all_sky_with_aerosols_sw_Float32 7.21995627e8
-all_sky_with_aerosols_sw_Float64 9.4383181e8
-amip_solve_fluxes_Float32 2.26963633e8
-amip_solve_fluxes_Float64 3.72831666e8
-clear_sky_lw_Float32 3.27244951e8
-clear_sky_lw_Float64 6.88364018e8
-clear_sky_sw_Float32 4.68592586e8
-clear_sky_sw_Float64 6.30114542e8
+all_sky_lw_Float32 7.36444727e8
+all_sky_lw_Float64 9.47022104e8
+all_sky_sw_Float32 6.55734314e8
+all_sky_sw_Float64 8.29313823e8
+all_sky_with_aerosols_lw_Float32 7.95655539e8
+all_sky_with_aerosols_lw_Float64 1.023295304e9
+all_sky_with_aerosols_sw_Float32 7.1119385e8
+all_sky_with_aerosols_sw_Float64 9.02932881e8
+amip_solve_fluxes_Float32 1.04449973e8
+amip_solve_fluxes_Float64 2.19493677e8
+clear_sky_lw_Float32 5.4374216e8
+clear_sky_lw_Float64 7.23756301e8
+clear_sky_sw_Float32 4.69928111e8
+clear_sky_sw_Float64 6.0857971e8
