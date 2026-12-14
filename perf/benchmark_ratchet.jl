@@ -16,11 +16,26 @@ A measurement slower than baseline × (1 + tolerance) fails its `@test`. The
 tolerance (default 20%, chosen for shared-cluster timing noise) can be
 overridden with the `RRTMGP_BENCH_TOL_PCT` environment variable.
 
-Baselines are recorded only when asked for, with
-`RRTMGP_BENCH_WRITE_BASELINE=1`, and the file is then committed. Anything else
-is an error: a missing baseline for this GPU, or one recorded on another Julia
-version, leaves nothing to compare against, and recording it silently is how a
-ratchet runs for weeks without ever comparing.
+A missing baseline for this GPU, or one recorded on another Julia version, is
+an error: it leaves nothing to compare against, and recording it silently is
+how a ratchet runs for weeks without ever comparing.
+
+Recording a baseline. Every run writes its minima to
+`perf/benchmark_baselines/measured_<device_key>.txt`, and the Buildkite step
+"GPU high-resolution benchmark ratchet" (`.buildkite/A100_pipeline/`) uploads
+it as an artifact. That step runs on an exclusive A100 at the toolchain the
+baseline is keyed by, so its artifact is the baseline to commit:
+
+    bk artifacts download --build <N> -p rrtmgp-clima-a100-pipeline \
+        --path perf/benchmark_baselines/measured_nvidia_a100_sxm4_80gb.txt
+    mv artifacts-build-<N>/perf/benchmark_baselines/measured_nvidia_a100_sxm4_80gb.txt \
+        perf/benchmark_baselines/nvidia_a100_sxm4_80gb.txt
+
+A PR that changes performance on purpose re-records the baseline in its own
+diff from its own build, so the change shows as a ratchet delta rather than as
+a looser tolerance. Recording locally with `RRTMGP_BENCH_WRITE_BASELINE=1`
+writes the baseline file directly; it is a fallback, since a node shared with
+other jobs is noisier than the lane.
 
 Usage (needs a CUDA device):
 
@@ -141,10 +156,10 @@ function read_baseline(path)
     return baseline
 end
 
-function write_baseline(path, results; kind = "baseline")
+function write_baseline(path, results)
     mkpath(dirname(path))
     open(path, "w") do io
-        println(io, "# RRTMGP GPU benchmark $kind (minimum ns)")
+        println(io, "# RRTMGP GPU benchmark minima (ns)")
         println(io, "# device: $(CUDA.name(CUDA.device()))")
         println(io, "# julia: $(VERSION)")
         println(
@@ -192,7 +207,7 @@ end
 # Always persist the measured minima as an artifact, whatever the mode.
 const measured_path =
     joinpath(@__DIR__, "benchmark_baselines", "measured_$(device_key()).txt")
-write_baseline(measured_path, results; kind = "measurement")
+write_baseline(measured_path, results)
 
 println("\ndevice: $(CUDA.name(CUDA.device())) (key: $(device_key()))")
 println("tolerance: +$(round(Int, 100 * tol))% over baseline\n")
