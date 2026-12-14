@@ -348,17 +348,21 @@ Equations are after Shonk and Hogan 2008, doi:10.1175/2007JCLI1940.1 (SH08)
         τ_ilev, ssa_ilev, g_ilev = τ[wcol, ilev], ssa[wcol, ilev], g[wcol, ilev]
         (Rdir, Tdir, _, Rdif, Tdif) =
             sw_2stream_coeffs(τ_ilev, ssa_ilev, g_ilev, μ₀)
-        denom = FT(1) / (FT(1) - Rdif * albedo_ilev)  # Eq 10
-        albedo_ilevplus1 = Rdif + Tdif * Tdif * albedo_ilev * denom # Equation 9
-        #
-        # Equation 11 -- source is emitted upward radiation at top of layer plus
-        # radiation emitted at bottom of layer,
-        # transmitted through the layer and reflected from layers below (Tdiff*src*albedo)
         flux_dn_dir_ilevplus1 = flux_dn_dir[wcol, ilev + one(ilev)]
         src_up_ilev = Rdir * flux_dn_dir_ilevplus1
         src_dn_ilev = Tdir * flux_dn_dir_ilevplus1
-        src_ilevplus1 =
-            src_up_ilev + Tdif * denom * (src_ilev + albedo_ilev * src_dn_ilev)
+        # a and b in the flux planes, which the downward pass then overwrites
+        flux_up[wcol, ilev],
+        flux_dn[wcol, ilev],
+        albedo_ilevplus1,
+        src_ilevplus1 = adding_layer(
+            Rdif,
+            Tdif,
+            src_up_ilev,
+            src_dn_ilev,
+            albedo_ilev,
+            src_ilev,
+        )
         albedo[wcol, ilev + one(ilev)], src[wcol, ilev + one(ilev)] =
             albedo_ilevplus1, src_ilevplus1
         albedo_ilev = albedo_ilevplus1
@@ -375,19 +379,10 @@ Equations are after Shonk and Hogan 2008, doi:10.1175/2007JCLI1940.1 (SH08)
 
     ilev = nlay
     @inbounds while ilev ≥ one(ilev)
-        τ_ilev, ssa_ilev, g_ilev = τ[wcol, ilev], ssa[wcol, ilev], g[wcol, ilev]
-        albedo_ilev, src_ilev = albedo[wcol, ilev], src[wcol, ilev]
-        (_, Tdir, _, Rdif, Tdif) =
-            sw_2stream_coeffs(τ_ilev, ssa_ilev, g_ilev, μ₀)
-        denom = FT(1) / (FT(1) - Rdif * albedo_ilev)  # Eq 10
-        src_dn_ilev = Tdir * flux_dn_dir[wcol, ilev + one(ilev)]
-        flux_dn_ilev =
-            (Tdif * flux_dn_ilevplus1 + # Equation 13
-             Rdif * src_ilev +
-             src_dn_ilev) * denom
-        flux_up[wcol, ilev] =
-            flux_dn_ilev * albedo_ilev + # Equation 12
-            src_ilev
+        flux_dn_ilev = # Equation 13
+            flux_up[wcol, ilev] * flux_dn_ilevplus1 + flux_dn[wcol, ilev]
+        flux_up[wcol, ilev] = # Equation 12
+            flux_dn_ilev * albedo[wcol, ilev] + src[wcol, ilev]
         flux_dn[wcol, ilev] = flux_dn_ilev + flux_dn_dir[wcol, ilev]
         flux_dn_ilevplus1 = flux_dn_ilev
         ilev -= one(ilev)
