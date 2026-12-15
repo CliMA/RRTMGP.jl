@@ -43,8 +43,9 @@ Usage (needs a CUDA device):
 
     CLIMACOMMS_DEVICE=CUDA julia --project=test perf/benchmark_ratchet.jl
 
-This lane is advisory (soft-fail in Buildkite): it flags regressions loudly
-without blocking merges, per the CliMA convention that `perf/` is not a gate.
+The lane is advisory: a regression turns its Buildkite pipeline's GitHub check
+red, but that check is not a required one, so it does not block merges, per the
+CliMA convention that `perf/` is not a gate.
 =#
 
 using Test
