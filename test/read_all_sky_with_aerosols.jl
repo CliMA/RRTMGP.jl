@@ -17,7 +17,8 @@ function setup_allsky_with_aerosols_as(
     cldfrac,
     ncol,
     FT,
-    param_set,
+    param_set;
+    VMR = Vmr,
 )
 
     device = ClimaComms.device(context)
@@ -113,10 +114,20 @@ function setup_allsky_with_aerosols_as(
     for icol in 2:ncol
         vmrat[:, :, icol] .= vmrat[:, :, 1]
     end
-    vmr = Vmr(DA(vmrat))
+    vmr = if VMR <: VmrGM
+        # The other gases are uniform, so any one layer and column is their mean.
+        VmrGM(
+            DA(vmrat[idx_gases["h2o"], :, :]),
+            DA(vmrat[idx_gases["o3"], :, :]),
+            DA(vmrat[:, 1, 1]),
+        )
+    else
+        Vmr(DA(vmrat))
+    end
     col_dry = DA{FT, 2}(undef, nlay, ncol)
     rel_hum = DA{FT, 2}(undef, nlay, ncol)
-    vmr_h2o = view(vmr.vmr, idx_gases["h2o"], :, :)
+    vmr_h2o =
+        vmr isa VmrGM ? vmr.vmr_h2o : view(vmr.vmr, idx_gases["h2o"], :, :)
 
     cld_frac = zeros(FT, nlay, ncol)
     cld_mask_lw = zeros(Bool, nlay, ncol)

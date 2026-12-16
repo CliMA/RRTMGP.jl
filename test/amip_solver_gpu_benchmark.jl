@@ -99,8 +99,9 @@ two-stream optics in both bands, the isothermal layer that makes `z_elem: 79`
 into 80 layers, `BestFit` level interpolation from `center_z`/`face_z`, the
 deep-atmosphere inverse scaling, and the split solve that
 `cloud_inhomogeneity_in_sw_radiation: true` (the default) selects under
-`cloud_model: quadrature`. Half the columns are dark, as at any instant on a
-sphere, so the shortwave skips them.
+`cloud_model: quadrature`, and gases in a `VmrGM`, which holds global means for
+all but H₂O and O₃. Half the columns are dark, as at any instant on a sphere,
+so the shortwave skips them.
 
 What differs from AMIP:
   - The state is the all-sky-with-aerosols test profile, resampled to 80 layers
@@ -160,7 +161,8 @@ function benchmark_amip_solver(
             cldfrac,
             ncol,
             FT,
-            param_set,
+            param_set;
+            VMR = VmrGM,
         )
     close(ds_in)
     as = _resample_benchmark_as(context, as, grid_params.nlay, FT)
