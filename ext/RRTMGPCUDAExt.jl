@@ -3,9 +3,10 @@ module RRTMGPCUDAExt
 import ClimaComms
 import RRTMGP.Parameters as RP
 import RRTMGP.AngularDiscretizations.AngularDiscretization
-import RRTMGP.Fluxes: FluxLW, FluxSW
+import RRTMGP.Fluxes: FluxLW, FluxSW, SurfaceSWTwoBand
 import RRTMGP.Fluxes: compute_net_flux!, set_flux_to_zero!
 import RRTMGP.Fluxes: set_band_flux_to_zero!, accumulate_band_flux!
+import RRTMGP.Fluxes: set_sfc_two_band_to_zero!, accumulate_sfc_two_band!
 import RRTMGP.Sources: SourceLWNoScat
 import RRTMGP.Sources: SourceLW2Str
 import RRTMGP.Sources: SourceSW2Str
