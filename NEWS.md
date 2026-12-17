@@ -4,6 +4,16 @@ RRTMGP.jl Release Notes
 main
 ----
 
+v1.4.0
+----
+
+- [#652](https://github.com/CliMA/RRTMGP.jl/pull/652) Added opt-in
+  `surface_sw_two_band` (with `sw_split_band` and `sw_split_vis_weight`) to
+  `RRTMGPSolver` and public getters `surface_sw_flux_dn_vis` and
+  `surface_sw_flux_dn_nir`, retaining 1D `(ncol,)` surface downward VIS/NIR
+  shortwave fluxes while leaving 3D per-band buffers unallocated and preserving
+  GPU g-point grouping with zero extra `SWGptGroups` workspace.
+
 v1.3.0
 ----
 

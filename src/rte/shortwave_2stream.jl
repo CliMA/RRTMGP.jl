@@ -63,6 +63,7 @@ end
     ibnd,
     n_gpt,
     nlev,
+    sfc_sw_two_band = nothing,
 )
     cloudy = _build_cloud_mask!(as.cloud_state, Val(:mask_sw), gcol, igpt)
     compute_optical_props!(
@@ -100,6 +101,13 @@ end
             ibnd,
             nlev,
         )
+        accumulate_sfc_two_band!(
+            sfc_sw_two_band,
+            flux.flux_dn,
+            gcol,
+            ibnd,
+            igpt == one(igpt),
+        )
     end
     return cloudy
 end
@@ -118,6 +126,7 @@ function rte_sw_2stream_solve!(
     lookup_sw_cld::Union{LookUpCld, Nothing} = nothing,
     lookup_sw_aero::Union{LookUpAerosolMerra, Nothing} = nothing,
     lookup_sw_precip::Union{LookUpPrecip, Nothing} = nothing,
+    sfc_sw_two_band = nothing,
 )
     nlay, ncol = AtmosphericStates.get_dims(as)
     nlev = nlay + 1
@@ -158,6 +167,7 @@ function rte_sw_2stream_solve!(
                     ibnd,
                     n_gpt,
                     nlev,
+                    sfc_sw_two_band,
                 )
                 track_cld_cover &&
                     (cloud_state.cld_cover_sw[gcol] += FT(cloudy))
@@ -175,6 +185,7 @@ function rte_sw_2stream_solve!(
                 compute_net_flux!(flux_sw, gcol, nlev)
             else # zero out columns with zenith angle ≥ π/2
                 set_flux_to_zero!(flux_sw, gcol, nlev)
+                set_sfc_two_band_to_zero!(sfc_sw_two_band, gcol)
             end
         end
     end
@@ -418,6 +429,7 @@ function rte_sw_2stream_solve_both_skies! end
     ibnd,
     n_gpt,
     nlev,
+    sfc_sw_two_band = nothing,
 )
     cloudy = _build_cloud_mask!(as.cloud_state, Val(:mask_sw), gcol, igpt)
     # Gas and aerosol only: the clear sky, and the half both skies share
@@ -481,6 +493,13 @@ function rte_sw_2stream_solve_both_skies! end
             ibnd,
             nlev,
         )
+        accumulate_sfc_two_band!(
+            sfc_sw_two_band,
+            flux.flux_dn,
+            gcol,
+            ibnd,
+            igpt == one(igpt),
+        )
     end
     return cloudy
 end
@@ -502,6 +521,7 @@ function solve_sw_both_skies!(
         op,
         state_cache,
         gpt_groups,
+        sfc_sw_two_band,
     )::TwoStreamSWRTE,
     flux_sw_clear::FluxSW,
     as::AtmosphericState,
@@ -529,10 +549,12 @@ function solve_sw_both_skies!(
         lookup_sw_aero,
         lookup_sw_precip,
         gpt_groups,
+        sfc_sw_two_band,
     )
     apply_metric_scaling!(flux, metric_scaling)
     apply_metric_scaling!(flux_sw_clear, metric_scaling)
     apply_metric_scaling!(band_flux, metric_scaling)
+    apply_metric_scaling!(sfc_sw_two_band, metric_scaling)
     return nothing
 end
 
@@ -555,6 +577,7 @@ function rte_sw_2stream_solve_both_skies!(
     lookup_sw_aero::Union{LookUpAerosolMerra, Nothing},
     lookup_sw_precip::Union{LookUpPrecip, Nothing} = nothing,
     gpt_groups = nothing,
+    sfc_sw_two_band = nothing,
 )
     nlay, ncol = AtmosphericStates.get_dims(as)
     nlev = nlay + 1
@@ -595,6 +618,7 @@ function rte_sw_2stream_solve_both_skies!(
                     ibnd,
                     n_gpt,
                     nlev,
+                    sfc_sw_two_band,
                 )
                 track_cld_cover &&
                     (cloud_state.cld_cover_sw[gcol] += FT(cloudy))
@@ -612,6 +636,7 @@ function rte_sw_2stream_solve_both_skies!(
             else # zero out columns with zenith angle ≥ π/2, in both skies
                 set_flux_to_zero!(flux_sw, gcol, nlev)
                 set_flux_to_zero!(flux_sw_clear, gcol, nlev)
+                set_sfc_two_band_to_zero!(sfc_sw_two_band, gcol)
             end
         end
     end

@@ -18,7 +18,7 @@
 """
     _solve_both_skies_grouped!(groups, flux, flux_clear, bcs, atmos_state,
                                state_cache, lookup, lookup_cld, lookup_aero,
-                               lookup_precip)
+                               lookup_precip, sfc_sw_two_band)
 
 Run the both-skies solve (`groups` is an `LWGptGroups` or an `SWGptGroups`) with
 `N = n_gpt_groups(groups)` threads per column, which share a warp. The lanes of
@@ -44,6 +44,7 @@ function _solve_both_skies_grouped!(
     lookup_cld::Union{LookUpCld, Nothing},
     lookup_aero::Union{LookUpAerosolMerra, Nothing},
     lookup_precip::Union{LookUpPrecip, Nothing} = nothing,
+    sfc_sw_two_band::Union{SurfaceSWTwoBand, Nothing} = nothing,
 )
     nlay, ncol = AtmosphericStates.get_dims(atmos_state)
     nthreads = ncol * n_gpt_groups(groups)
@@ -65,6 +66,7 @@ function _solve_both_skies_grouped!(
         lookup_cld,
         lookup_aero,
         lookup_precip,
+        sfc_sw_two_band,
     )
     kargs = int32_arrays(args)
     kernel = @cuda launch = false always_inline = true maxregs =
@@ -747,7 +749,10 @@ end
 
 # Add the sums over a column's lanes of each quantity `q` of `vals` to
 # `outs[q]`, or overwrite `outs[q]` with them on the first round. `vals[k][q]`
-# is that quantity at level `ilev - k + 1` in this lane.
+# is that quantity at level `ilev - k + 1` in this lane. When `sfc_sw_two_band`
+# is active, the unique leader lane for `level == 1` splits the already-summed
+# all-sky surface downward flux (`q == 5`) directly by band `ibnd` without extra
+# warp shuffles or workspace memory (all lanes share `ibnd`).
 @inline function add_group_sums!(
     outs::NTuple{Q},
     vals::NTuple{G},
@@ -756,6 +761,8 @@ end
     first,
     lanes::Val{N},
     lane,
+    sfc_sw_two_band = nothing,
+    ibnd = 0i32,
 ) where {Q, G, N}
     shift = trailing_zeros(N) - trailing_zeros(G)
     level = ilev - ((lane - 1i32) >> shift)
@@ -766,6 +773,9 @@ end
         if leader
             out = outs[q]
             @inbounds out[gcol, level] = first ? s : out[gcol, level] + s
+            if !isnothing(sfc_sw_two_band) && q == 5 && level == 1i32
+                accumulate_sfc_two_band!(sfc_sw_two_band, s, gcol, ibnd, first)
+            end
         end
         return nothing
     end
@@ -927,6 +937,8 @@ end
     first,
     lanes::Val{N},
     lane,
+    sfc_sw_two_band = nothing,
+    ibnd = 0i32,
 ) where {F, N}
     planes = map(streamed, planes)
     nlev = nlay + 1i32
@@ -946,7 +958,17 @@ end
             flux_dn_all,
             lane_state,
         )
-        add_group_sums!(outs, vals, gcol, ilev, first, lanes, lane)
+        add_group_sums!(
+            outs,
+            vals,
+            gcol,
+            ilev,
+            first,
+            lanes,
+            lane,
+            sfc_sw_two_band,
+            ibnd,
+        )
         ilev -= g
     end
     while ilev ≥ 1i32
@@ -961,7 +983,17 @@ end
             flux_dn_all,
             lane_state,
         )
-        add_group_sums!(outs, vals, gcol, ilev, first, lanes, lane)
+        add_group_sums!(
+            outs,
+            vals,
+            gcol,
+            ilev,
+            first,
+            lanes,
+            lane,
+            sfc_sw_two_band,
+            ibnd,
+        )
         ilev -= 1i32
     end
     return nothing
@@ -1094,6 +1126,7 @@ function group_solve_CUDA!(
     lookup_cld::Union{LookUpCld, Nothing},
     lookup_aero::Union{LookUpAerosolMerra, Nothing},
     lookup_precip::Union{LookUpPrecip, Nothing},
+    sfc_sw_two_band::Union{SurfaceSWTwoBand, Nothing} = nothing,
 ) where {N}
     nlanes = Int32(N)
     wcol = threadIdx().x + (blockIdx().x - 1i32) * blockDim().x
@@ -1253,6 +1286,8 @@ function group_solve_CUDA!(
                     first,
                     lanes,
                     lane,
+                    sfc_sw_two_band,
+                    ibnd,
                 )
                 first = false
             end
@@ -1265,6 +1300,7 @@ function group_solve_CUDA!(
             else
                 @inbounds set_flux_to_zero!(flux, gcol, nlev)
                 @inbounds set_flux_to_zero!(flux_clear, gcol, nlev)
+                set_sfc_two_band_to_zero!(sfc_sw_two_band, gcol)
             end
             cover = cloud_cover(cloud_state, lookup)
             isnothing(cover) || @inbounds cover[gcol] = FT(n_cloudy) / n_gpt
